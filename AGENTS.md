@@ -28,3 +28,11 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+
+- Chess engine: the Stockfish worker files live in `public/stockfish/` and are reached only through `src/lib/chess/engine.ts` (one shared worker, searches queued). Why: the worker must be same-origin and holds one position at a time.
+- `src/lib/chess/*` (except `engine.ts`) is pure logic with tests in `src/test/chess-rules.test.ts`; grading thresholds live in `quality.ts`, tier strength and coaching voice in `tiers.ts` and `coach.ts`. Why: rules stay testable without a browser.
+- The trainer UI (`src/components/trainer/`) is browser-only: load it with `React.lazy` inside `<ClientOnly>`, never import it statically from a route. Why: the board and worker break server rendering.
+- Engine scores are always White's point of view once they leave `engine.ts`. Why: one convention for the eval bar, grading and coaching.
+- Colors passed to the board (squares, arrows) come from tokens in `src/styles.css` via `var(--…)` or `cssVar()`. Why: no hard-coded colors.

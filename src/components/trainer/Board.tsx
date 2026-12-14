@@ -1,0 +1,128 @@
+import { useMemo, useState } from "react";
+import { Chessboard } from "react-chessboard";
+import type { CSSProperties } from "react";
+
+import type { TrainerGame } from "@/hooks/use-trainer-game";
+import { formatEval, winPercent } from "@/lib/chess/quality";
+
+export interface BoardArrow {
+  startSquare: string;
+  endSquare: string;
+  color: string;
+}
+
+function kingSquare(fen: string, color: "w" | "b"): string | null {
+  const rows = (fen.split(" ")[0] ?? "").split("/");
+  const king = color === "w" ? "K" : "k";
+  for (let r = 0; r < rows.length; r++) {
+    let file = 0;
+    for (const char of rows[r] ?? "") {
+      if (/\d/.test(char)) file += Number(char);
+      else {
+        if (char === king) return "abcdefgh".charAt(file) + String(8 - r);
+        file += 1;
+      }
+    }
+  }
+  return null;
+}
+
+function EvalBar({ game, orientation }: { game: TrainerGame; orientation: "white" | "black" }) {
+  const analysis = game.analysis;
+  const white = analysis ? winPercent(analysis.cp) : 50;
+  const label = analysis ? formatEval(analysis.cp, analysis.mate) : "…";
+  return (
+    <div className="flex w-9 shrink-0 flex-col items-center gap-2" aria-label={`Evaluation ${label}`}>
+      <div className="relative w-4 flex-1 overflow-hidden rounded-full bg-eval-dark shadow-card ring-1 ring-border">
+        <div
+          data-testid="eval-fill"
+          className={`absolute inset-x-0 bg-eval-light transition-[height] duration-700 ease-out ${
+            orientation === "white" ? "bottom-0" : "top-0"
+          }`}
+          style={{ height: `${white}%` }}
+        />
+        <div className="absolute inset-x-0 top-1/2 h-px bg-sky" />
+      </div>
+      <span data-testid="eval-label" className="font-mono text-[11px] font-semibold text-muted-foreground tabular-nums">
+        {label}
+      </span>
+    </div>
+  );
+}
+
+export function Board({
+  game,
+  orientation,
+  arrows,
+}: {
+  game: TrainerGame;
+  orientation: "white" | "black";
+  arrows: BoardArrow[];
+}) {
+  const [picked, setPicked] = useState<{ square: string; fen: string } | null>(null);
+  // A selection only lives for the position it was made in.
+  const selected = picked && picked.fen === game.fen ? picked.square : null;
+  const targets = useMemo(
+    () => (selected ? game.legalTargets(selected) : []),
+    [selected, game],
+  );
+
+  const squareStyles = useMemo(() => {
+    const styles: Record<string, CSSProperties> = {};
+    if (game.lastMove) {
+      styles[game.lastMove.from] = { backgroundColor: "var(--board-last-move)" };
+      styles[game.lastMove.to] = { backgroundColor: "var(--board-last-move)" };
+    }
+    if (game.inCheck) {
+      const square = kingSquare(game.fen, game.turn);
+      if (square) styles[square] = { backgroundColor: "var(--board-check)" };
+    }
+    if (selected) styles[selected] = { backgroundColor: "var(--board-selected)" };
+    for (const target of targets) {
+      styles[target] = {
+        ...styles[target],
+        backgroundImage: "radial-gradient(circle, var(--board-target) 22%, transparent 24%)",
+      };
+    }
+    return styles;
+  }, [game.lastMove, game.inCheck, game.fen, game.turn, selected, targets]);
+
+  return (
+    <div className="flex gap-3">
+      <EvalBar game={game} orientation={orientation} />
+      <div
+        data-testid="board"
+        className="min-w-0 flex-1 overflow-hidden rounded-2xl shadow-card ring-1 ring-border"
+      >
+        <Chessboard
+          options={{
+            id: "trainer-board",
+            position: game.fen,
+            boardOrientation: orientation,
+            animationDurationInMs: 280,
+            showAnimations: true,
+            allowDrawingArrows: false,
+            arrows,
+            squareStyles,
+            lightSquareStyle: { backgroundColor: "var(--board-light)" },
+            darkSquareStyle: { backgroundColor: "var(--board-dark)" },
+            dropSquareStyle: { boxShadow: "inset 0 0 0 4px var(--board-selected)" },
+            canDragPiece: ({ piece }) => game.movable !== null && piece.pieceType.startsWith(game.movable),
+            onPieceDrop: ({ sourceSquare, targetSquare }) =>
+              targetSquare ? game.tryMove(sourceSquare, targetSquare) : false,
+            onSquareClick: ({ piece, square }) => {
+              if (selected && targets.includes(square)) {
+                game.tryMove(selected, square);
+                setPicked(null);
+              } else if (piece && game.movable !== null && piece.pieceType.startsWith(game.movable)) {
+                setPicked(square === selected ? null : { square, fen: game.fen });
+              } else {
+                setPicked(null);
+              }
+            },
+          }}
+        />
+      </div>
+    </div>
+  );
+}

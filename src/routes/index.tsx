@@ -1,23 +1,105 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { ClientOnly, Link, createFileRoute } from "@tanstack/react-router";
+import { ChartColumn, ChessKnight, FlaskConical, Swords } from "lucide-react";
+import { Suspense, lazy } from "react";
+
+import type { TrainerMode } from "@/components/trainer/Trainer";
+
+// The board and the Stockfish worker only exist in the browser.
+const Trainer = lazy(() => import("@/components/trainer/Trainer"));
+
+const TITLE = "Tactica — Chess Tactics Trainer with a Stockfish Coach";
+const DESCRIPTION =
+  "Play a Stockfish 19 coach matched to your rating, get every move graded and explained in plain English, and analyze any position from a FEN.";
 
 // The home route ships no og:image, so serve-time hosting can inject the
 // project's social preview (explicit og:image or latest screenshot).
 export const Route = createFileRoute("/")({
+  validateSearch: (search: Record<string, unknown>): { mode?: "lab" | "stats" } => {
+    const mode = search["mode"];
+    return mode === "lab" || mode === "stats" ? { mode } : {};
+  },
+  head: () => ({
+    meta: [
+      { title: TITLE },
+      { name: "description", content: DESCRIPTION },
+      { property: "og:title", content: TITLE },
+      { property: "og:description", content: DESCRIPTION },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
+    ],
+  }),
   component: Index,
 });
 
-// IMPORTANT: Replace this placeholder. See ./README.md for routing conventions.
-function Index() {
+const TABS = [
+  { mode: "play", label: "Play & Learn", icon: Swords, search: {} },
+  { mode: "lab", label: "FEN Lab", icon: FlaskConical, search: { mode: "lab" } },
+  { mode: "stats", label: "Session Stats", icon: ChartColumn, search: { mode: "stats" } },
+] as const;
+
+function BoardPlaceholder() {
   return (
-    <div
-      className="flex min-h-screen items-center justify-center"
-      style={{ backgroundColor: "#fcfbf8" }}
-    >
-      <img
-        data-lovable-blank-page-placeholder="REMOVE_THIS"
-        src="https://cdn.gpteng.co/blank-app-v1.svg"
-        alt="Your app will live here!"
-      />
+    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_24rem]" aria-busy="true">
+      <div className="ml-12 aspect-square animate-pulse rounded-2xl bg-secondary" />
+      <div className="space-y-4">
+        <div className="card-surface h-40 animate-pulse" />
+        <div className="card-surface h-56 animate-pulse" />
+      </div>
+    </div>
+  );
+}
+
+function Index() {
+  const search = Route.useSearch();
+  const mode: TrainerMode = search.mode ?? "play";
+
+  return (
+    <div className="mx-auto min-h-screen max-w-6xl px-4 pt-5 pb-12 sm:px-6">
+      <header className="mb-5 grid grid-cols-[minmax(0,1fr)] items-center gap-4 md:grid-cols-[auto_minmax(0,1fr)]">
+        <div className="flex items-center gap-3">
+          <span className="bg-brand grid size-11 shrink-0 place-items-center rounded-2xl text-primary-foreground shadow-glow">
+            <ChessKnight className="size-6" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-xl leading-tight font-extrabold tracking-tight">Tactica</p>
+            <h1 className="truncate text-xs font-medium text-muted-foreground">
+              Chess improvement &amp; tactical trainer
+            </h1>
+          </div>
+        </div>
+        <nav aria-label="Training modes" className="md:justify-self-end">
+          <ul className="inline-flex max-w-full gap-1 overflow-x-auto rounded-full border border-border bg-card p-1 shadow-card">
+            {TABS.map((tab) => {
+              const active = tab.mode === mode;
+              return (
+                <li key={tab.mode} className="shrink-0">
+                  <Link
+                    to="/"
+                    search={tab.search}
+                    aria-current={active ? "page" : undefined}
+                    className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold transition-colors focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-hidden ${
+                      active
+                        ? "bg-brand text-primary-foreground shadow-glow"
+                        : "text-muted-foreground hover:bg-secondary hover:text-foreground"
+                    }`}
+                  >
+                    <tab.icon className="size-4" />
+                    {tab.label}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+      </header>
+
+      <main>
+        <ClientOnly fallback={<BoardPlaceholder />}>
+          <Suspense fallback={<BoardPlaceholder />}>
+            <Trainer mode={mode} />
+          </Suspense>
+        </ClientOnly>
+      </main>
     </div>
   );
 }
