@@ -77,7 +77,7 @@ function Index() {
                     to="/"
                     search={tab.search}
                     aria-current={active ? "page" : undefined}
-                    className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold transition-colors focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-hidden ${
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-[13px] font-semibold transition-colors sm:gap-2 sm:px-4 sm:text-sm focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-hidden ${
                       active
                         ? "bg-brand text-primary-foreground shadow-glow"
                         : "text-muted-foreground hover:bg-secondary hover:text-foreground"
