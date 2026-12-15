@@ -32,17 +32,16 @@ jobs:
 
       - name: Prepare static output and SPA fallback
         run: |
-          if [ -f "dist/client/index.html" ]; then
+          if [ -f ".output/public/index.html" ]; then
+            OUT_DIR=".output/public"
+          elif [ -f "dist/client/index.html" ]; then
             OUT_DIR="dist/client"
           elif [ -f "dist/index.html" ]; then
             OUT_DIR="dist"
-          elif [ -f ".output/public/index.html" ]; then
-            OUT_DIR=".output/public"
           else
-            echo "Build output listing:"
+            echo "Could not find built index.html. Top-level and output listings:"
             ls -la
-            ls -la dist 2>/dev/null || true
-            ls -la .output 2>/dev/null || true
+            ls -la .output/public 2>/dev/null || true
             exit 1
           fi
           echo "Using build directory: $OUT_DIR"
