@@ -32,27 +32,21 @@ jobs:
 
       - name: Prepare static output and SPA fallback
         run: |
-          if [ -f ".output/public/index.html" ]; then
-            OUT_DIR=".output/public"
-          elif [ -f "dist/client/index.html" ]; then
-            OUT_DIR="dist/client"
-          elif [ -f "dist/index.html" ]; then
-            OUT_DIR="dist"
-          else
-            echo "Could not find built index.html. Top-level and output listings:"
-            ls -la
-            ls -la .output/public 2>/dev/null || true
+          OUT_DIR=".output/public"
+          if [ -f "$OUT_DIR/_shell.html" ] && [ ! -f "$OUT_DIR/index.html" ]; then
+            cp "$OUT_DIR/_shell.html" "$OUT_DIR/index.html"
+          fi
+          if [ ! -f "$OUT_DIR/index.html" ]; then
+            echo "No index.html or _shell.html found in $OUT_DIR:"
+            ls -la "$OUT_DIR"
             exit 1
           fi
-          echo "Using build directory: $OUT_DIR"
           cp "$OUT_DIR/index.html" "$OUT_DIR/404.html"
-          echo "out_dir=$OUT_DIR" >> "$GITHUB_OUTPUT"
-        id: prep
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: ${{ steps.prep.outputs.out_dir }}
+          path: .output/public
 
   deploy:
     environment:
