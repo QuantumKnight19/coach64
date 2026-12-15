@@ -81,10 +81,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Tactica — Chess Tactics Trainer" },
+      { title: "Coach64 — Chess Tactics Trainer" },
       { name: "description", content: "Play a Stockfish coach matched to your level and get plain-English feedback on every move." },
-      { name: "author", content: "Tactica" },
-      { property: "og:title", content: "Tactica — Chess Tactics Trainer" },
+      { name: "author", content: "Coach64" },
+      { property: "og:title", content: "Coach64 — Chess Tactics Trainer" },
       { property: "og:description", content: "Play a Stockfish coach matched to your level and get plain-English feedback on every move." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
