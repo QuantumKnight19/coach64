@@ -1,5 +1,5 @@
 import { ClientOnly, Link, createFileRoute } from "@tanstack/react-router";
-import { ChartColumn, ChessKnight, FlaskConical, Swords } from "lucide-react";
+import { ChartColumn, ChessKnight, FlaskConical, GraduationCap, Swords } from "lucide-react";
 import { Suspense, lazy } from "react";
 
 import type { TrainerMode } from "@/components/trainer/Trainer";
@@ -9,14 +9,14 @@ const Trainer = lazy(() => import("@/components/trainer/Trainer"));
 
 const TITLE = "Tactica — Chess Tactics Trainer with a Stockfish Coach";
 const DESCRIPTION =
-  "Play a Stockfish 19 coach matched to your rating, get every move graded and explained in plain English, and analyze any position from a FEN.";
+  "Learn with a Stockfish 19 coach that hints, warns and explains in plain English, then test yourself in a rated match with a full post-game review.";
 
 // The home route ships no og:image, so serve-time hosting can inject the
 // project's social preview (explicit og:image or latest screenshot).
 export const Route = createFileRoute("/")({
-  validateSearch: (search: Record<string, unknown>): { mode?: "lab" | "stats" } => {
+  validateSearch: (search: Record<string, unknown>): { mode?: "test" | "lab" | "stats" } => {
     const mode = search["mode"];
-    return mode === "lab" || mode === "stats" ? { mode } : {};
+    return mode === "test" || mode === "lab" || mode === "stats" ? { mode } : {};
   },
   head: () => ({
     meta: [
@@ -32,7 +32,8 @@ export const Route = createFileRoute("/")({
 });
 
 const TABS = [
-  { mode: "play", label: "Play & Learn", icon: Swords, search: {} },
+  { mode: "play", label: "Coach Mode", icon: GraduationCap, search: {} },
+  { mode: "test", label: "Test Your Skills", icon: Swords, search: { mode: "test" } },
   { mode: "lab", label: "FEN Lab", icon: FlaskConical, search: { mode: "lab" } },
   { mode: "stats", label: "Session Stats", icon: ChartColumn, search: { mode: "stats" } },
 ] as const;

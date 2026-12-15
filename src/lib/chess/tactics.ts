@@ -41,17 +41,22 @@ export function uciToMove(fen: string, uci: string | undefined): Move | null {
   return new Chess(fen).moves({ verbose: true }).find((move) => uciOf(move) === uci) ?? null;
 }
 
-/** Replays UCI moves from a position and returns them in standard notation. */
-export function sanLine(fen: string, moves: readonly string[], max = 6): string[] {
+/** Replays UCI moves from a position, stopping at the first one that is not legal. */
+export function moveLine(fen: string, moves: readonly string[], max = 6): Move[] {
   const chess = new Chess(fen);
-  const out: string[] = [];
+  const out: Move[] = [];
   for (const uci of moves.slice(0, max)) {
     const move = chess.moves({ verbose: true }).find((m) => uciOf(m) === uci);
     if (!move) break;
     chess.move(move.san);
-    out.push(move.san);
+    out.push(move);
   }
   return out;
+}
+
+/** Replays UCI moves from a position and returns them in standard notation. */
+export function sanLine(fen: string, moves: readonly string[], max = 6): string[] {
+  return moveLine(fen, moves, max).map((move) => move.san);
 }
 
 export function givesCheck(move: Move): boolean {
@@ -99,6 +104,28 @@ export function scanCca(fen: string): CcaScan {
   }
   scan.captures.sort((a, b) => PIECE_VALUE[b.captured ?? "p"] - PIECE_VALUE[a.captured ?? "p"]);
   return scan;
+}
+
+export type CcaKind = keyof CcaScan;
+
+/**
+ * Orders forcing moves strongest first: checkmates, then the engine's own
+ * picks, then safe material gains; moves that lose the piece come last.
+ */
+export function rankForcing(moves: readonly Move[], engineUcis: readonly string[] = []): Move[] {
+  const score = (move: Move) => {
+    const pick = engineUcis.indexOf(uciOf(move));
+    const engine = pick >= 0 ? 1000 - pick * 100 : 0;
+    const mate = move.san.includes("#") ? 5000 : 0;
+    const gain = move.captured ? PIECE_VALUE[move.captured] : 0;
+    const risk = isSacrifice(move) ? PIECE_VALUE[move.piece] : 0;
+    const threat = threatsCreated(move)[0];
+    return mate + engine + (gain - risk) * 10 + (threat ? PIECE_VALUE[threat.piece] : 0);
+  };
+  return moves
+    .map((move, index) => ({ move, index, value: score(move) }))
+    .sort((a, b) => b.value - a.value || a.index - b.index)
+    .map((entry) => entry.move);
 }
 
 /** True when the move leaves a piece where the opponent can win it. */
@@ -153,5 +180,6 @@ export function movePurpose(move: Move): string {
   if (move.piece === "p" && CENTER.includes(move.to)) return "claims space in the center";
   if (move.piece === "r") return "brings the rook to a more active file";
   if (move.piece === "k") return "improves the king";
+  if (move.piece === "p") return "gains space with the pawn";
   return `improves the ${PIECE_NAME[move.piece]}`;
 }

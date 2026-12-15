@@ -1,149 +1,143 @@
 import { validateFen, type Color } from "chess.js";
 import { ArrowLeftRight, FlaskConical, Plus, Undo2 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 
-import { useTrainerGame, type Ply, type TrainerGame } from "@/hooks/use-trainer-game";
-import { explainPosition, type MoveReview } from "@/lib/chess/coach";
+import { useTrainerGame, type TrainerGame } from "@/hooks/use-trainer-game";
+import { buildHint, explainPosition, type MoveReview } from "@/lib/chess/coach";
 import { DEFAULT_LAB_FEN, PRESET_GROUPS } from "@/lib/chess/presets";
 import { formatEval } from "@/lib/chess/quality";
 import { MAX_SAVED_MOVES, loadStats, saveStats, type SavedMove } from "@/lib/chess/stats-store";
-import { sanLine, scanCca, type CcaScan } from "@/lib/chess/tactics";
+import { rankForcing, sanLine, scanCca, type CcaKind } from "@/lib/chess/tactics";
 import { getTier, type Tier, type TierId } from "@/lib/chess/tiers";
 
 import { Board, type BoardArrow, type BoardMark } from "./Board";
 import { CcaWidget } from "./CcaWidget";
 import { CoachCard } from "./CoachCard";
-import { QUALITY_STYLE, cssVar } from "./quality-style";
+import { CoachWarning } from "./CoachWarning";
+import { HintCard } from "./HintCard";
+import { MoveList, PillButton } from "./parts";
+import { cssVar } from "./quality-style";
 import { StatsPanel } from "./StatsPanel";
+import { TestView } from "./TestView";
 import { TierPicker } from "./TierPicker";
 
-export type TrainerMode = "play" | "lab" | "stats";
+export type TrainerMode = "play" | "test" | "lab" | "stats";
 
-const MAX_ARROWS = 14;
+/** How many of a kind's strongest moves get an arrow; every move gets a ring. */
+const STRONGEST_ARROWS = 3;
 
-function ccaArrows(scan: CcaScan): BoardArrow[] {
-  const groups = [
-    { moves: scan.checks, color: cssVar("--cca-check") },
-    { moves: scan.captures, color: cssVar("--cca-capture") },
-    { moves: scan.attacks, color: cssVar("--cca-attack") },
-  ];
-  const seen = new Set<string>();
-  const arrows: BoardArrow[] = [];
-  for (const group of groups) {
-    for (const move of group.moves) {
-      const key = move.from + move.to;
-      if (seen.has(key) || arrows.length >= MAX_ARROWS) continue;
-      seen.add(key);
-      arrows.push({ startSquare: move.from, endSquare: move.to, color: group.color });
-    }
-  }
-  return arrows;
-}
+const CCA_COLOR: Record<CcaKind, string> = {
+  checks: "--cca-check",
+  captures: "--cca-capture",
+  attacks: "--cca-attack",
+};
 
-/** Board extras shared by both training modes: the CCA scan and the better-move arrow. */
-function useBoardAids(game: TrainerGame) {
-  const [ccaFen, setCcaFen] = useState<string | null>(null);
-  const [hint, setHint] = useState<BoardArrow | null>(null);
-  const [hintFen, setHintFen] = useState<string | null>(null);
+/** The coach's board aids: the clickable CCA scan and the step-by-step hint. */
+function useBoardAids(game: TrainerGame, tier: Tier) {
+  const [pick, setPick] = useState<{ fen: string; kind: CcaKind } | null>(null);
+  const [revealed, setRevealed] = useState<{ fen: string; level: 1 | 2 } | null>(null);
+  const [walk, setWalk] = useState<{ fenAfter: string; text: string } | null>(null);
+
+  // Every aid belongs to one position and disappears when the board changes.
+  const kind = pick && pick.fen === game.fen ? pick.kind : null;
+  const level: 0 | 1 | 2 = revealed && revealed.fen === game.fen ? revealed.level : 0;
+  const analysis = game.analysis && game.analysis.fen === game.fen ? game.analysis : null;
+
   const scan = useMemo(() => scanCca(game.fen), [game.fen]);
-  const ccaShown = ccaFen === game.fen;
-  const hintShown = hint !== null && hintFen === game.fen;
+  const hint = useMemo(() => (analysis ? buildHint(tier.id, analysis) : null), [analysis, tier.id]);
+  const ranked = useMemo(() => {
+    if (!kind) return [];
+    const engine = (analysis?.lines ?? []).flatMap((line) => line.moves.slice(0, 1));
+    return rankForcing(scan[kind], engine);
+  }, [kind, scan, analysis]);
 
-  const arrows = useMemo(() => {
-    const list = ccaShown ? ccaArrows(scan) : [];
-    if (hintShown && hint) {
-      return [
-        ...list.filter((a) => a.startSquare !== hint.startSquare || a.endSquare !== hint.endSquare),
-        hint,
-      ];
+  const { arrows, marks } = useMemo(() => {
+    const arrowList: BoardArrow[] = [];
+    const markList: BoardMark[] = [];
+    if (kind) {
+      const color = cssVar(CCA_COLOR[kind]);
+      for (const move of ranked) markList.push({ square: move.to, color });
+      const drawn = new Set<string>();
+      for (const move of ranked) {
+        if (arrowList.length >= STRONGEST_ARROWS) break;
+        const key = move.from + move.to;
+        if (drawn.has(key)) continue;
+        drawn.add(key);
+        arrowList.push({ startSquare: move.from, endSquare: move.to, color });
+      }
     }
-    return list;
-  }, [ccaShown, hintShown, hint, scan]);
+    if (hint && level >= 1) {
+      const color = cssVar("--arrow-best");
+      markList.push({ square: hint.move.from, color });
+      if (level === 2) {
+        const same = (a: BoardArrow) => a.startSquare === hint.move.from && a.endSquare === hint.move.to;
+        const others = arrowList.filter((a) => !same(a));
+        arrowList.length = 0;
+        arrowList.push(...others, { startSquare: hint.move.from, endSquare: hint.move.to, color });
+        markList.push({ square: hint.move.to, color });
+      }
+    }
+    return { arrows: arrowList, marks: markList };
+  }, [kind, ranked, hint, level]);
+
+  /** Nudge, then the exact square, then the coach plays the move. */
+  const nextHint = () => {
+    if (!hint || game.movable === null) return;
+    if (level < 2) {
+      setRevealed({ fen: game.fen, level: level === 0 ? 1 : 2 });
+      return;
+    }
+    const played = game.tryMove(hint.move.from, hint.move.to, hint.move.promotion ?? undefined, true);
+    if (played) setWalk({ fenAfter: hint.fenAfter, text: hint.walkthrough });
+  };
 
   /** Takes the move back and points at the stronger one on the restored board. */
   const retryWithHint = () => {
     const review = game.review;
     if (!review?.betterMove) return;
-    setHint({
-      startSquare: review.betterMove.from,
-      endSquare: review.betterMove.to,
-      color: cssVar("--arrow-best"),
-    });
-    setHintFen(review.fenBefore);
+    setRevealed({ fen: review.fenBefore, level: 2 });
     game.undo();
   };
 
-  /** Rings on the squares the arrows point at (and the hinted piece). */
-  const marks = useMemo(() => {
-    const list: BoardMark[] = arrows.map((a) => ({ square: a.endSquare, color: a.color }));
-    if (hintShown && hint) list.push({ square: hint.startSquare, color: hint.color });
-    return list;
-  }, [arrows, hintShown, hint]);
+  // The walkthrough stays up until the player's next move of their own.
+  const recent = game.plies.slice(-2);
+  const walkthrough = walk && recent.some((ply) => ply.fenAfter === walk.fenAfter) ? walk.text : null;
 
   return {
     scan,
+    ranked,
     arrows,
     marks,
-    ccaShown,
-    toggleCca: () => setCcaFen(ccaShown ? null : game.fen),
+    kind,
+    selectKind: (next: CcaKind | null) => setPick(next ? { fen: game.fen, kind: next } : null),
+    hint,
+    level,
+    glow: level === 2 && hint !== null,
+    walkthrough,
+    nextHint,
     retryWithHint,
   };
 }
 
-function PillButton({
-  onClick,
-  disabled,
-  children,
-}: {
-  onClick: () => void;
-  disabled?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled === true}
-      className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm font-semibold shadow-card transition-all hover:-translate-y-0.5 hover:border-sky focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-hidden disabled:translate-y-0 disabled:opacity-50"
-    >
-      {children}
-    </button>
-  );
-}
-
-function MoveList({ plies, numbered }: { plies: Ply[]; numbered: boolean }) {
-  return (
-    <section className="card-surface p-5">
-      <h2 className="text-xs font-bold tracking-widest text-muted-foreground uppercase">Moves</h2>
-      {plies.length === 0 ? (
-        <p className="mt-3 text-sm text-muted-foreground">No moves yet.</p>
-      ) : (
-        <ol data-testid="move-list" className="mt-3 flex max-h-40 flex-wrap gap-x-1.5 gap-y-1.5 overflow-y-auto">
-          {plies.map((ply, index) => (
-            <li
-              key={index}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-muted px-2 py-1 font-mono text-[13px] font-medium"
-            >
-              {numbered && index % 2 === 0 ? (
-                <span className="text-muted-foreground">{index / 2 + 1}.</span>
-              ) : null}
-              {ply.san}
-              {ply.quality ? (
-                <span className={`size-2 rounded-full ${QUALITY_STYLE[ply.quality].dot}`} />
-              ) : null}
-            </li>
-          ))}
-        </ol>
-      )}
-    </section>
-  );
-}
-
 function PlayView({ game, tier }: { game: TrainerGame; tier: Tier }) {
-  const aids = useBoardAids(game);
+  const aids = useBoardAids(game, tier);
   const [ccaOn, setCcaOn] = useState(true);
+  const [threatFen, setThreatFen] = useState<string | null>(null);
   const side: Color = game.playerColor;
   const yourTurn = game.movable !== null;
+  const warning = game.warning;
+  const threat = warning?.threat ?? null;
+  const threatShown = threat !== null && threatFen === game.fen;
+
+  // The threat is drawn on the board as it stands after the risky move.
+  const { arrows, marks } = useMemo(() => {
+    if (!threat || !threatShown) return { arrows: aids.arrows, marks: aids.marks };
+    const color = cssVar("--arrow-threat");
+    return {
+      arrows: [...aids.arrows, { startSquare: threat.from, endSquare: threat.to, color }],
+      marks: [...aids.marks, { square: threat.to, color }],
+    };
+  }, [aids.arrows, aids.marks, threat, threatShown]);
 
   return (
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_24rem]">
@@ -151,8 +145,9 @@ function PlayView({ game, tier }: { game: TrainerGame; tier: Tier }) {
         <Board
           game={game}
           orientation={side === "w" ? "white" : "black"}
-          arrows={aids.arrows}
-          marks={aids.marks}
+          arrows={arrows}
+          marks={marks}
+          glow={aids.glow}
         />
         <div className="flex flex-wrap gap-2 pl-12">
           <PillButton onClick={() => game.reset()}>
@@ -170,19 +165,31 @@ function PlayView({ game, tier }: { game: TrainerGame; tier: Tier }) {
         </div>
       </div>
       <div className="min-w-0 space-y-4">
-        <CoachCard
-          game={game}
-          tier={tier}
-          versusCoach
-          onRetryWithHint={aids.retryWithHint}
+        {warning ? (
+          <CoachWarning
+            warning={warning}
+            threatShown={threatShown}
+            onToggleThreat={() => setThreatFen(threatShown ? null : game.fen)}
+            onRethink={game.rethink}
+            onPlayAnyway={game.playAnyway}
+          />
+        ) : null}
+        <CoachCard game={game} tier={tier} versusCoach onRetryWithHint={aids.retryWithHint} />
+        <HintCard
+          hint={aids.hint}
+          level={aids.level}
+          walkthrough={aids.walkthrough}
+          active={yourTurn}
+          onNext={aids.nextHint}
         />
         <CcaWidget
           fen={game.fen}
           scan={aids.scan}
           enabled={ccaOn}
           onToggle={() => setCcaOn((on) => !on)}
-          revealed={aids.ccaShown}
-          onReveal={aids.toggleCca}
+          selected={aids.kind}
+          ranked={aids.ranked}
+          onSelect={aids.selectKind}
           active={yourTurn}
         />
         <MoveList plies={game.plies} numbered />
@@ -192,7 +199,7 @@ function PlayView({ game, tier }: { game: TrainerGame; tier: Tier }) {
 }
 
 function LabView({ game, tier }: { game: TrainerGame; tier: Tier }) {
-  const aids = useBoardAids(game);
+  const aids = useBoardAids(game, tier);
   const [ccaOn, setCcaOn] = useState(false);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -223,7 +230,13 @@ function LabView({ game, tier }: { game: TrainerGame; tier: Tier }) {
   return (
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_24rem]">
       <div className="min-w-0 space-y-4">
-        <Board game={game} orientation={orientation} arrows={aids.arrows} marks={aids.marks} />
+        <Board
+          game={game}
+          orientation={orientation}
+          arrows={aids.arrows}
+          marks={aids.marks}
+          glow={aids.glow}
+        />
         <div className="flex flex-wrap gap-2 pl-12">
           <PillButton onClick={game.undo} disabled={!game.canUndo}>
             <Undo2 className="size-4 text-primary" />
@@ -336,8 +349,9 @@ function LabView({ game, tier }: { game: TrainerGame; tier: Tier }) {
           scan={aids.scan}
           enabled={ccaOn}
           onToggle={() => setCcaOn((on) => !on)}
-          revealed={aids.ccaShown}
-          onReveal={aids.toggleCca}
+          selected={aids.kind}
+          ranked={aids.ranked}
+          onSelect={aids.selectKind}
           active={game.movable !== null}
         />
       </div>
@@ -367,13 +381,15 @@ export default function Trainer({ mode }: { mode: TrainerMode }) {
     [tierId],
   );
 
-  const play = useTrainerGame({ versusCoach: true, tier, onReview: record });
+  const play = useTrainerGame({ versusCoach: true, tier, warn: true, onReview: record });
+  const test = useTrainerGame({ versusCoach: true, tier, onReview: record });
   const lab = useTrainerGame({ versusCoach: false, tier, initialFen: DEFAULT_LAB_FEN });
 
   return (
     <div className="space-y-5">
       <TierPicker value={tierId} onChange={setTierId} />
       {mode === "play" ? <PlayView game={play} tier={tier} /> : null}
+      {mode === "test" ? <TestView game={test} tier={tier} /> : null}
       {mode === "lab" ? <LabView game={lab} tier={tier} /> : null}
       {mode === "stats" ? <StatsPanel moves={graded} tier={tier} onReset={() => setGraded([])} /> : null}
     </div>

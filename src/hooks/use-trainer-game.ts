@@ -11,16 +11,30 @@ export interface Ply {
   san: string;
   color: Color;
   quality: Quality | null;
+  /** The player's graded move; null for the coach's moves and while grading. */
+  review: MoveReview | null;
+  /** The position after this move. */
+  fenAfter: string;
 }
 
-export type GameStatus = "idle" | "grading" | "thinking";
+/** "warning": the player's move is on the board, waiting for them to keep or rethink it. */
+export type GameStatus = "idle" | "grading" | "thinking" | "warning";
 
 interface Options {
   /** The coach answers the player's moves; otherwise the player moves both sides. */
   versusCoach: boolean;
   tier: Tier;
   initialFen?: string;
+  /** Pause on a mistake or blunder so the player can rethink it. */
+  warn?: boolean;
   onReview?: (review: MoveReview) => void;
+}
+
+interface Paused {
+  gen: number;
+  result: MoveReview;
+  before: Analysis;
+  after: Analysis;
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -34,21 +48,25 @@ function resultOf(chess: Chess): string | null {
   return null;
 }
 
-export function useTrainerGame({ versusCoach, tier, initialFen, onReview }: Options) {
+export function useTrainerGame({ versusCoach, tier, initialFen, warn = false, onReview }: Options) {
   const [initial] = useState(() => new Chess(initialFen));
   const chessRef = useRef<Chess>(initial);
   const generation = useRef(0);
   const tierRef = useRef(tier);
   const onReviewRef = useRef(onReview);
+  const warnRef = useRef(warn);
+  const pausedRef = useRef<Paused | null>(null);
   const playerRef = useRef<Color>("w");
   useEffect(() => {
     tierRef.current = tier;
     onReviewRef.current = onReview;
+    warnRef.current = warn;
   });
 
   const [fen, setFen] = useState(() => chessRef.current.fen());
   const [plies, setPlies] = useState<Ply[]>([]);
   const [review, setReview] = useState<MoveReview | null>(null);
+  const [warning, setWarning] = useState<MoveReview | null>(null);
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [status, setStatus] = useState<GameStatus>("idle");
   const [engineError, setEngineError] = useState<string | null>(null);
@@ -91,7 +109,10 @@ export function useTrainerGame({ versusCoach, tier, initialFen, onReview }: Opti
         const move = chess.moves({ verbose: true }).find((m) => m.from + m.to + (m.promotion ?? "") === uci);
         if (move) {
           chess.move(move.san);
-          setPlies((list) => [...list, { san: move.san, color: move.color, quality: null }]);
+          setPlies((list) => [
+            ...list,
+            { san: move.san, color: move.color, quality: null, review: null, fenAfter: move.after },
+          ]);
           setLastMove({ from: move.from, to: move.to });
           setFen(chess.fen());
         }
@@ -104,36 +125,53 @@ export function useTrainerGame({ versusCoach, tier, initialFen, onReview }: Opti
     [analyseCurrent, fail],
   );
 
+  /** Lets a graded move stand: shows the review and hands the turn over. */
+  const settle = useCallback(
+    async (gen: number, result: MoveReview, after: Analysis, assisted: boolean) => {
+      setReview(result);
+      setAnalysis(after);
+      setPlies((list) => {
+        const index = list.length - 1;
+        return list.map((ply, i) => (i === index ? { ...ply, quality: result.quality, review: result } : ply));
+      });
+      // A move the coach played for the player says nothing about their accuracy.
+      if (!assisted) onReviewRef.current?.(result);
+      if (versusCoach && !chessRef.current.isGameOver()) await coachReply(gen);
+      else setStatus("idle");
+    },
+    [coachReply, versusCoach],
+  );
+
   const grade = useCallback(
-    async (gen: number, move: Move) => {
+    async (gen: number, move: Move, assisted: boolean) => {
       try {
         const engine = getEngine();
         const before = await engine.analyse(move.before);
         const after = await engine.analyse(move.after);
         if (gen !== generation.current) return;
         const result = reviewMove({ tier: tierRef.current.id, move, before, after });
-        setReview(result);
-        setAnalysis(after);
-        setPlies((list) => {
-          const index = list.length - 1;
-          return list.map((ply, i) => (i === index ? { ...ply, quality: result.quality } : ply));
-        });
-        onReviewRef.current?.(result);
-        if (versusCoach && !chessRef.current.isGameOver()) await coachReply(gen);
-        else setStatus("idle");
+        const serious = result.quality === "mistake" || result.quality === "blunder";
+        if (warnRef.current && serious && !assisted) {
+          pausedRef.current = { gen, result, before, after };
+          setWarning(result);
+          setStatus("warning");
+          return;
+        }
+        await settle(gen, result, after, assisted);
       } catch (error) {
         if (gen === generation.current) fail(error);
       }
     },
-    [coachReply, fail, versusCoach],
+    [fail, settle],
   );
 
   /**
    * Plays the player's move when it is legal. A pawn reaching the last rank
-   * waits for a piece choice instead (see `pendingPromotion`).
+   * waits for a piece choice instead (see `pendingPromotion`). `assisted`
+   * marks a move the coach played on the player's behalf.
    */
   const tryMove = useCallback(
-    (from: string, to: string, piece?: PromotionPiece): boolean => {
+    (from: string, to: string, piece?: PromotionPiece, assisted = false): boolean => {
       const chess = chessRef.current;
       if (status !== "idle" || chess.isGameOver()) return false;
       if (versusCoach && chess.turn() !== playerRef.current) return false;
@@ -146,15 +184,47 @@ export function useTrainerGame({ versusCoach, tier, initialFen, onReview }: Opti
       const move = chess.move(candidate.san);
       setPromotion(null);
       const gen = ++generation.current;
-      setPlies((list) => [...list, { san: move.san, color: move.color, quality: null }]);
+      setPlies((list) => [
+        ...list,
+        { san: move.san, color: move.color, quality: null, review: null, fenAfter: move.after },
+      ]);
       setLastMove({ from: move.from, to: move.to });
       setFen(chess.fen());
       setStatus("grading");
-      void grade(gen, move);
+      void grade(gen, move, assisted);
       return true;
     },
     [grade, status, versusCoach],
   );
+
+  /** After a coach warning: keep the move anyway. */
+  const playAnyway = useCallback(() => {
+    const paused = pausedRef.current;
+    if (!paused || paused.gen !== generation.current) return;
+    pausedRef.current = null;
+    setWarning(null);
+    setStatus("grading");
+    settle(paused.gen, paused.result, paused.after, false).catch((error: unknown) => {
+      if (paused.gen === generation.current) fail(error);
+    });
+  }, [fail, settle]);
+
+  /** After a coach warning: take the move back, ungraded. */
+  const rethink = useCallback(() => {
+    const paused = pausedRef.current;
+    if (!paused || paused.gen !== generation.current) return;
+    const chess = chessRef.current;
+    pausedRef.current = null;
+    chess.undo();
+    generation.current += 1;
+    const previous = chess.history({ verbose: true }).at(-1);
+    setPlies((list) => list.slice(0, -1));
+    setLastMove(previous ? { from: previous.from, to: previous.to } : null);
+    setWarning(null);
+    setAnalysis(paused.before);
+    setFen(chess.fen());
+    setStatus("idle");
+  }, []);
 
   /** Takes back the player's last move, and the coach's answer to it. */
   const undo = useCallback(() => {
@@ -184,8 +254,10 @@ export function useTrainerGame({ versusCoach, tier, initialFen, onReview }: Opti
         setPlayerColorState(options.playerColor);
       }
       const gen = ++generation.current;
+      pausedRef.current = null;
       setPlies([]);
       setReview(null);
+      setWarning(null);
       setAnalysis(null);
       setLastMove(null);
       setEngineError(null);
@@ -221,6 +293,8 @@ export function useTrainerGame({ versusCoach, tier, initialFen, onReview }: Opti
     turn,
     plies,
     review,
+    /** The move the coach is asking the player to rethink, or null. */
+    warning: status === "warning" ? warning : null,
     analysis,
     status,
     engineError,
@@ -236,6 +310,8 @@ export function useTrainerGame({ versusCoach, tier, initialFen, onReview }: Opti
       pendingPromotion ? tryMove(pendingPromotion.from, pendingPromotion.to, piece) : false,
     cancelPromotion: () => setPromotion(null),
     tryMove,
+    playAnyway,
+    rethink,
     undo,
     reset,
     legalTargets,

@@ -82,6 +82,8 @@
   --color-q-mistake: var(--q-mistake);
   --color-q-blunder: var(--q-blunder);
   --color-promotion-veil: var(--promotion-veil);
+  --color-amber: var(--amber);
+  --color-amber-soft: var(--amber-soft);
   --color-cca-check: var(--cca-check);
   --color-cca-capture: var(--cca-capture);
   --color-cca-attack: var(--cca-attack);
@@ -162,6 +164,9 @@
   --cca-capture: oklch(0.74 0.17 70);
   --cca-attack: oklch(0.62 0.17 245);
   --arrow-best: oklch(0.64 0.17 158);
+  --arrow-threat: oklch(0.62 0.22 18);
+  --amber: oklch(0.74 0.16 75);
+  --amber-soft: oklch(0.97 0.045 88);
   --promotion-veil: oklch(0.985 0.01 235 / 55%);
   --eval-light: oklch(0.995 0.003 240);
   --eval-dark: oklch(0.3 0.07 268);
@@ -233,6 +238,13 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-xl);
   box-shadow: var(--elev-card);
+}
+
+/* The hint arrow glows: only the board's arrow layer holds a <marker>. */
+@utility board-glow {
+  & svg:has(marker) {
+    filter: drop-shadow(0 0 5px var(--arrow-best)) drop-shadow(0 0 12px var(--arrow-best));
+  }
 }
 
 @keyframes rise-in {

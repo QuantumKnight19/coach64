@@ -123,11 +123,17 @@ export function Board({
   orientation,
   arrows,
   marks,
+  showEval = true,
+  glow = false,
 }: {
   game: TrainerGame;
   orientation: "white" | "black";
   arrows: BoardArrow[];
   marks: BoardMark[];
+  /** The evaluation bar is a hint, so the test mode leaves it out. */
+  showEval?: boolean;
+  /** Makes the arrows glow, for the coach's exact-move hint. */
+  glow?: boolean;
 }) {
   const [picked, setPicked] = useState<{ square: string; fen: string } | null>(null);
   // A selection only lives for the position it was made in.
@@ -165,10 +171,12 @@ export function Board({
 
   return (
     <div className="flex gap-3">
-      <EvalBar game={game} orientation={orientation} />
+      {showEval ? <EvalBar game={game} orientation={orientation} /> : null}
       <div
         data-testid="board"
-        className="relative min-w-0 flex-1 overflow-hidden rounded-2xl shadow-card ring-1 ring-border"
+        className={`relative min-w-0 flex-1 overflow-hidden rounded-2xl shadow-card ring-1 ring-border ${
+          glow ? "board-glow" : ""
+        }`}
       >
         <PromotionPicker game={game} orientation={orientation} />
         <Chessboard

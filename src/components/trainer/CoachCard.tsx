@@ -97,7 +97,7 @@ export function CoachCard({
         </p>
       )}
 
-      {game.status !== "idle" ? (
+      {game.status === "grading" || game.status === "thinking" ? (
         <p className="mt-4 flex items-center gap-2 text-sm font-medium text-muted-foreground">
           <LoaderCircle className="size-4 animate-spin text-primary" />
           {game.status === "grading" ? "Checking your move…" : "Coach is thinking…"}

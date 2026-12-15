@@ -40,3 +40,5 @@ use the editor.
 - Promotion: `pickMove` in `tactics.ts` decides when a piece choice is needed; the hook holds the pending choice and `Board.tsx` shows the picker. Why: the rule stays testable without the board.
 - FEN Lab presets live in `src/lib/chess/presets.ts`. Why: tests check every preset is a legal position.
 
+- Coach aids (CCA highlights, step hints, warnings) are built in `Trainer.tsx`'s `useBoardAids`/`PlayView`; `TestView.tsx` must never render them, the eval bar or per-move grades until its review opens. Why: the test mode is an unaided match.
+- Hint, warning and review wording comes from `coach.ts` (`buildHint`, `reviewMove`); the post-game breakdown is `summarizeGame` in `game-review.ts`. A weak move pauses in the hook (`status: "warning"`) with the move already on the board. Why: text and rules stay testable, and the threat arrow is drawn on the real position.
