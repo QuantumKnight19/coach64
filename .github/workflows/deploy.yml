@@ -30,13 +30,30 @@ jobs:
       - name: Build Coach64
         run: bun run build
 
-      - name: Copy SPA fallback
-        run: cp dist/client/index.html dist/client/404.html
+      - name: Prepare static output and SPA fallback
+        run: |
+          if [ -f "dist/client/index.html" ]; then
+            OUT_DIR="dist/client"
+          elif [ -f "dist/index.html" ]; then
+            OUT_DIR="dist"
+          elif [ -f ".output/public/index.html" ]; then
+            OUT_DIR=".output/public"
+          else
+            echo "Build output listing:"
+            ls -la
+            ls -la dist 2>/dev/null || true
+            ls -la .output 2>/dev/null || true
+            exit 1
+          fi
+          echo "Using build directory: $OUT_DIR"
+          cp "$OUT_DIR/index.html" "$OUT_DIR/404.html"
+          echo "out_dir=$OUT_DIR" >> "$GITHUB_OUTPUT"
+        id: prep
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: ./dist/client
+          path: ${{ steps.prep.outputs.out_dir }}
 
   deploy:
     environment:
