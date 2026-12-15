@@ -247,64 +247,70 @@ function LabView({ game, tier }: { game: TrainerGame; tier: Tier }) {
             Flip board
           </PillButton>
         </div>
-        <p data-testid="current-fen" className="truncate pl-12 font-mono text-xs text-muted-foreground">
-          {game.fen}
+        <p className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-3 pl-12 text-xs">
+          <span data-testid="side-to-move" className="font-bold text-foreground">
+            {game.result ?? (game.turn === "w" ? "White to move" : "Black to move")}
+          </span>
+          <span data-testid="current-fen" className="truncate font-mono text-muted-foreground">
+            {game.fen}
+          </span>
         </p>
+        <div className="pl-12">
+          <section className="card-surface p-5">
+            <h2 className="flex items-center gap-2 text-xs font-bold tracking-widest text-muted-foreground uppercase">
+              <FlaskConical className="size-4 text-primary" />
+              FEN lab
+            </h2>
+            <form onSubmit={onSubmit} className="mt-3 flex gap-2">
+              <label htmlFor="fen-input" className="sr-only">
+                FEN string
+              </label>
+              <input
+                id="fen-input"
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+                placeholder="Paste a FEN string"
+                spellCheck={false}
+                className="min-w-0 flex-1 rounded-full border border-input bg-card px-4 py-2 font-mono text-xs focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-hidden"
+              />
+              <button
+                type="submit"
+                disabled={draft.trim() === ""}
+                className="bg-brand shrink-0 rounded-full px-4 py-2 text-sm font-bold text-primary-foreground shadow-glow transition-transform hover:-translate-y-0.5 focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-hidden disabled:translate-y-0 disabled:opacity-50"
+              >
+                Load
+              </button>
+            </form>
+            {error ? (
+              <p role="alert" className="mt-2 text-sm font-medium text-destructive">
+                {error}
+              </p>
+            ) : null}
+            {PRESET_GROUPS.map((group) => (
+              <div key={group.label} role="group" aria-label={group.label} className="mt-4">
+                <p className="text-[11px] font-bold tracking-widest text-muted-foreground uppercase">
+                  {group.label}
+                </p>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {group.presets.map((preset) => (
+                    <button
+                      key={preset.name}
+                      type="button"
+                      aria-pressed={game.plies.length === 0 && game.fen === preset.fen}
+                      onClick={() => load(preset.fen)}
+                      className="rounded-full bg-secondary px-3 py-1 text-xs font-semibold text-secondary-foreground transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-hidden aria-pressed:bg-primary aria-pressed:text-primary-foreground"
+                    >
+                      {preset.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </section>
+        </div>
       </div>
 
       <div className="min-w-0 space-y-4">
-        <section className="card-surface p-5">
-          <h2 className="flex items-center gap-2 text-xs font-bold tracking-widest text-muted-foreground uppercase">
-            <FlaskConical className="size-4 text-primary" />
-            FEN lab
-          </h2>
-          <form onSubmit={onSubmit} className="mt-3 flex gap-2">
-            <label htmlFor="fen-input" className="sr-only">
-              FEN string
-            </label>
-            <input
-              id="fen-input"
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              placeholder="Paste a FEN string"
-              spellCheck={false}
-              className="min-w-0 flex-1 rounded-full border border-input bg-card px-4 py-2 font-mono text-xs focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-hidden"
-            />
-            <button
-              type="submit"
-              disabled={draft.trim() === ""}
-              className="bg-brand shrink-0 rounded-full px-4 py-2 text-sm font-bold text-primary-foreground shadow-glow transition-transform hover:-translate-y-0.5 focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-hidden disabled:translate-y-0 disabled:opacity-50"
-            >
-              Load
-            </button>
-          </form>
-          {error ? (
-            <p role="alert" className="mt-2 text-sm font-medium text-destructive">
-              {error}
-            </p>
-          ) : null}
-          {PRESET_GROUPS.map((group) => (
-            <div key={group.label} role="group" aria-label={group.label} className="mt-4">
-              <p className="text-[11px] font-bold tracking-widest text-muted-foreground uppercase">
-                {group.label}
-              </p>
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {group.presets.map((preset) => (
-                  <button
-                    key={preset.name}
-                    type="button"
-                    aria-pressed={game.plies.length === 0 && game.fen === preset.fen}
-                    onClick={() => load(preset.fen)}
-                    className="rounded-full bg-secondary px-3 py-1 text-xs font-semibold text-secondary-foreground transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-hidden aria-pressed:bg-primary aria-pressed:text-primary-foreground"
-                  >
-                    {preset.name}
-                  </button>
-                ))}
-              </div>
-            </div>
-          ))}
-        </section>
-
         <section className="card-surface p-5" aria-live="polite">
           <h2 className="text-xs font-bold tracking-widest text-muted-foreground uppercase">
             Position read

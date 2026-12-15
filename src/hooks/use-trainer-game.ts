@@ -17,6 +17,13 @@ export interface Ply {
   fenAfter: string;
 }
 
+/** A move that was stepped back over on the analysis board and can be replayed. */
+interface FuturePly {
+  ply: Ply;
+  from: string;
+  to: string;
+}
+
 /** "warning": the player's move is on the board, waiting for them to keep or rethink it. */
 export type GameStatus = "idle" | "grading" | "thinking" | "warning";
 
@@ -78,6 +85,7 @@ export function useTrainerGame({ versusCoach, tier, initialFen, warn = false, on
     color: Color;
     fen: string;
   } | null>(null);
+  const [future, setFuture] = useState<FuturePly[]>([]);
 
   const fail = useCallback((error: unknown) => {
     setEngineError(error instanceof Error ? error.message : "The engine stopped responding");
@@ -183,6 +191,8 @@ export function useTrainerGame({ versusCoach, tier, initialFen, warn = false, on
       }
       const move = chess.move(candidate.san);
       setPromotion(null);
+      // Replaying the next stepped-back move keeps the rest of the line; anything else starts a new one.
+      setFuture((list) => (list[0]?.ply.san === move.san ? list.slice(1) : []));
       const gen = ++generation.current;
       setPlies((list) => [
         ...list,
@@ -238,12 +248,50 @@ export function useTrainerGame({ versusCoach, tier, initialFen, warn = false, on
     const gen = ++generation.current;
     const previous = chess.history({ verbose: true }).at(-1);
     setPlies((list) => list.slice(0, list.length - count));
+    setFuture([]);
     setLastMove(previous ? { from: previous.from, to: previous.to } : null);
     setReview(null);
     setFen(chess.fen());
     if (versusCoach && chess.turn() !== playerRef.current) void coachReply(gen);
     else void analyseCurrent(gen);
   }, [analyseCurrent, coachReply, status, versusCoach]);
+
+  /** Analysis board only: steps back or forward so that `count` moves are on the board. */
+  const goTo = useCallback(
+    (count: number) => {
+      const chess = chessRef.current;
+      if (versusCoach || status !== "idle") return;
+      const target = Math.max(0, Math.min(count, plies.length + future.length));
+      if (target === plies.length) return;
+      let nextPlies: Ply[];
+      let nextFuture: FuturePly[];
+      if (target < plies.length) {
+        const history = chess.history({ verbose: true });
+        const undone = plies.slice(target).map((ply, i) => {
+          const move = history[target + i];
+          return { ply, from: move?.from ?? "", to: move?.to ?? "" };
+        });
+        for (let i = target; i < plies.length; i++) chess.undo();
+        nextPlies = plies.slice(0, target);
+        nextFuture = [...undone, ...future];
+      } else {
+        const redone = future.slice(0, target - plies.length);
+        for (const item of redone) chess.move(item.ply.san);
+        nextPlies = [...plies, ...redone.map((item) => item.ply)];
+        nextFuture = future.slice(redone.length);
+      }
+      const gen = ++generation.current;
+      const previous = chess.history({ verbose: true }).at(-1);
+      setPlies(nextPlies);
+      setFuture(nextFuture);
+      setLastMove(previous ? { from: previous.from, to: previous.to } : null);
+      setReview(nextPlies.at(-1)?.review ?? null);
+      setPromotion(null);
+      setFen(chess.fen());
+      void analyseCurrent(gen);
+    },
+    [analyseCurrent, future, plies, status, versusCoach],
+  );
 
   const reset = useCallback(
     (options?: { fen?: string; playerColor?: Color }) => {
@@ -256,6 +304,7 @@ export function useTrainerGame({ versusCoach, tier, initialFen, warn = false, on
       const gen = ++generation.current;
       pausedRef.current = null;
       setPlies([]);
+      setFuture([]);
       setReview(null);
       setWarning(null);
       setAnalysis(null);
@@ -292,6 +341,8 @@ export function useTrainerGame({ versusCoach, tier, initialFen, warn = false, on
     fen,
     turn,
     plies,
+    /** Stepped-back moves that `goTo` can replay, next one first. */
+    upcoming: future,
     review,
     /** The move the coach is asking the player to rethink, or null. */
     warning: status === "warning" ? warning : null,
@@ -313,6 +364,7 @@ export function useTrainerGame({ versusCoach, tier, initialFen, warn = false, on
     playAnyway,
     rethink,
     undo,
+    goTo,
     reset,
     legalTargets,
   };
