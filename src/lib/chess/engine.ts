@@ -19,7 +19,10 @@ export interface Analysis {
   terminal: "checkmate" | "draw" | null;
 }
 
-const ENGINE_URL = "/stockfish/stockfish-19-lite-single.js";
+const BASE_URL = import.meta.env.BASE_URL.endsWith("/")
+  ? import.meta.env.BASE_URL
+  : `${import.meta.env.BASE_URL}/`;
+const ENGINE_URL = `${BASE_URL}stockfish/stockfish-19-lite-single.js`;
 const MATE_CP = 10000;
 const JOB_TIMEOUT_MS = 20000;
 export const ANALYSIS_DEPTH = 13;
