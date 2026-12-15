@@ -7,7 +7,7 @@ import type { TrainerMode } from "@/components/trainer/Trainer";
 // The board and the Stockfish worker only exist in the browser.
 const Trainer = lazy(() => import("@/components/trainer/Trainer"));
 
-const TITLE = "Tactica — Chess Tactics Trainer with a Stockfish Coach";
+const TITLE = "Coach64 — Chess Tactics Trainer with a Stockfish Coach";
 const DESCRIPTION =
   "Learn with a Stockfish 19 coach that hints, warns and explains in plain English, then test yourself in a rated match with a full post-game review.";
 
