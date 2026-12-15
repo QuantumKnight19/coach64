@@ -62,7 +62,7 @@ function Index() {
             <ChessKnight className="size-6" />
           </span>
           <div className="min-w-0">
-            <p className="text-xl leading-tight font-extrabold tracking-tight">Tactica</p>
+            <p className="text-xl leading-tight font-extrabold tracking-tight">Coach64</p>
             <h1 className="truncate text-xs font-medium text-muted-foreground">
               Chess improvement &amp; tactical trainer
             </h1>
