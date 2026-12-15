@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { classifyMove, moveAccuracy, summarize, winPercent } from "@/lib/chess/quality";
-import { isSacrifice, scanCca, uciToMove } from "@/lib/chess/tactics";
+import { Chess, validateFen } from "chess.js";
+
+import { ENDGAME_PRESETS, OPENING_PRESETS } from "@/lib/chess/presets";
+import { accuracyTrend, classifyMove, moveAccuracy, summarize, winPercent } from "@/lib/chess/quality";
+import { MAX_SAVED_MOVES, parseStats, serializeStats } from "@/lib/chess/stats-store";
+import { isSacrifice, pickMove, scanCca, uciToMove } from "@/lib/chess/tactics";
 import { MOVES_TO_MASTER, getTier, tierProgress } from "@/lib/chess/tiers";
 
 const grade = (winBefore: number, winAfter: number, extra = {}) =>
@@ -80,5 +84,86 @@ describe("checks, captures and attacks", () => {
     const quiet = uciToMove(fen, "e1g1");
     expect(sac && isSacrifice(sac)).toBe(true);
     expect(quiet && isSacrifice(quiet)).toBe(false);
+  });
+});
+
+describe("pawn promotion", () => {
+  const moves = new Chess("8/4P3/8/8/8/8/k7/4K3 w - - 0 1").moves({ verbose: true });
+
+  it("asks for a piece before a pawn reaches the last rank", () => {
+    expect(pickMove(moves, "e7", "e8")).toBe("promotion");
+  });
+
+  it("promotes to the chosen piece", () => {
+    for (const piece of ["q", "r", "b", "n"] as const) {
+      const move = pickMove(moves, "e7", "e8", piece);
+      expect(move && move !== "promotion" ? move.promotion : null).toBe(piece);
+    }
+  });
+
+  it("plays ordinary moves straight away and rejects illegal ones", () => {
+    const king = pickMove(moves, "e1", "d1");
+    expect(king && king !== "promotion" ? king.san : null).toBe("Kd1");
+    expect(pickMove(moves, "e1", "e5")).toBeNull();
+  });
+});
+
+describe("saved stats", () => {
+  it("survive a save and reload", () => {
+    const stats = {
+      tier: "club" as const,
+      moves: [
+        { quality: "best" as const, accuracy: 100, tier: "club" as const },
+        { quality: "blunder" as const, accuracy: 12.5, tier: "beginner" as const },
+      ],
+    };
+    expect(parseStats(serializeStats(stats))).toEqual(stats);
+  });
+
+  it("start empty when nothing usable is saved", () => {
+    for (const raw of [null, "", "not json", "42", '{"moves":"x"}']) {
+      expect(parseStats(raw)).toEqual({ tier: "beginner", moves: [] });
+    }
+  });
+
+  it("drop damaged moves and keep the good ones", () => {
+    const raw = JSON.stringify({
+      tier: "nope",
+      moves: [{ quality: "good", accuracy: 90 }, { quality: "great", accuracy: 90 }, { quality: "best" }, null],
+    });
+    expect(parseStats(raw)).toEqual({
+      tier: "beginner",
+      moves: [{ quality: "good", accuracy: 90, tier: "beginner" }],
+    });
+  });
+
+  it("keep only the most recent moves", () => {
+    const moves = Array.from({ length: MAX_SAVED_MOVES + 5 }, (_, i) => ({
+      quality: "good" as const,
+      accuracy: i % 100,
+      tier: "beginner" as const,
+    }));
+    const back = parseStats(serializeStats({ tier: "beginner", moves }));
+    expect(back.moves).toHaveLength(MAX_SAVED_MOVES);
+    expect(back.moves.at(-1)).toEqual(moves.at(-1));
+  });
+
+  it("chart accuracy as a rolling average", () => {
+    const moves = [100, 50, 0, 100].map((accuracy) => ({ quality: "good" as const, accuracy }));
+    expect(accuracyTrend(moves, 2)).toEqual([100, 75, 25, 50]);
+  });
+});
+
+describe("lab presets", () => {
+  it("are all legal positions", () => {
+    for (const preset of [...OPENING_PRESETS, ...ENDGAME_PRESETS]) {
+      expect(validateFen(preset.fen).ok, preset.name).toBe(true);
+    }
+  });
+
+  it("include the Sicilian, Queen's Gambit and Ruy Lopez", () => {
+    expect(OPENING_PRESETS.map((p) => p.name)).toEqual(
+      expect.arrayContaining(["Sicilian Defense", "Queen's Gambit", "Ruy Lopez"]),
+    );
   });
 });

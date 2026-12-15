@@ -1,14 +1,16 @@
 import { validateFen, type Color } from "chess.js";
 import { ArrowLeftRight, FlaskConical, Plus, Undo2 } from "lucide-react";
-import { useCallback, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 
 import { useTrainerGame, type Ply, type TrainerGame } from "@/hooks/use-trainer-game";
 import { explainPosition, type MoveReview } from "@/lib/chess/coach";
-import { formatEval, type GradedMove } from "@/lib/chess/quality";
+import { DEFAULT_LAB_FEN, PRESET_GROUPS } from "@/lib/chess/presets";
+import { formatEval } from "@/lib/chess/quality";
+import { MAX_SAVED_MOVES, loadStats, saveStats, type SavedMove } from "@/lib/chess/stats-store";
 import { sanLine, scanCca, type CcaScan } from "@/lib/chess/tactics";
-import { DEFAULT_TIER, getTier, type Tier, type TierId } from "@/lib/chess/tiers";
+import { getTier, type Tier, type TierId } from "@/lib/chess/tiers";
 
-import { Board, type BoardArrow } from "./Board";
+import { Board, type BoardArrow, type BoardMark } from "./Board";
 import { CcaWidget } from "./CcaWidget";
 import { CoachCard } from "./CoachCard";
 import { QUALITY_STYLE, cssVar } from "./quality-style";
@@ -16,14 +18,6 @@ import { StatsPanel } from "./StatsPanel";
 import { TierPicker } from "./TierPicker";
 
 export type TrainerMode = "play" | "lab" | "stats";
-
-const PRESETS = [
-  { name: "Lucena rook endgame", fen: "1K1k4/1P6/8/8/8/8/r7/2R5 w - - 0 1" },
-  { name: "Philidor defence", fen: "4k3/7R/r7/4PK2/8/8/8/8 b - - 0 1" },
-  { name: "King and pawn", fen: "8/8/8/4k3/8/4K3/4P3/8 w - - 0 1" },
-  { name: "Italian opening", fen: "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3" },
-  { name: "Back-rank puzzle", fen: "6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1" },
-] as const;
 
 const MAX_ARROWS = 14;
 
@@ -79,9 +73,17 @@ function useBoardAids(game: TrainerGame) {
     game.undo();
   };
 
+  /** Rings on the squares the arrows point at (and the hinted piece). */
+  const marks = useMemo(() => {
+    const list: BoardMark[] = arrows.map((a) => ({ square: a.endSquare, color: a.color }));
+    if (hintShown && hint) list.push({ square: hint.startSquare, color: hint.color });
+    return list;
+  }, [arrows, hintShown, hint]);
+
   return {
     scan,
     arrows,
+    marks,
     ccaShown,
     toggleCca: () => setCcaFen(ccaShown ? null : game.fen),
     retryWithHint,
@@ -146,7 +148,12 @@ function PlayView({ game, tier }: { game: TrainerGame; tier: Tier }) {
   return (
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_24rem]">
       <div className="min-w-0 space-y-4">
-        <Board game={game} orientation={side === "w" ? "white" : "black"} arrows={aids.arrows} />
+        <Board
+          game={game}
+          orientation={side === "w" ? "white" : "black"}
+          arrows={aids.arrows}
+          marks={aids.marks}
+        />
         <div className="flex flex-wrap gap-2 pl-12">
           <PillButton onClick={() => game.reset()}>
             <Plus className="size-4 text-primary" />
@@ -216,7 +223,7 @@ function LabView({ game, tier }: { game: TrainerGame; tier: Tier }) {
   return (
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_24rem]">
       <div className="min-w-0 space-y-4">
-        <Board game={game} orientation={orientation} arrows={aids.arrows} />
+        <Board game={game} orientation={orientation} arrows={aids.arrows} marks={aids.marks} />
         <div className="flex flex-wrap gap-2 pl-12">
           <PillButton onClick={game.undo} disabled={!game.canUndo}>
             <Undo2 className="size-4 text-primary" />
@@ -263,18 +270,26 @@ function LabView({ game, tier }: { game: TrainerGame; tier: Tier }) {
               {error}
             </p>
           ) : null}
-          <div className="mt-3 flex flex-wrap gap-1.5">
-            {PRESETS.map((preset) => (
-              <button
-                key={preset.name}
-                type="button"
-                onClick={() => load(preset.fen)}
-                className="rounded-full bg-secondary px-3 py-1 text-xs font-semibold text-secondary-foreground transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-hidden"
-              >
-                {preset.name}
-              </button>
-            ))}
-          </div>
+          {PRESET_GROUPS.map((group) => (
+            <div key={group.label} role="group" aria-label={group.label} className="mt-4">
+              <p className="text-[11px] font-bold tracking-widest text-muted-foreground uppercase">
+                {group.label}
+              </p>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {group.presets.map((preset) => (
+                  <button
+                    key={preset.name}
+                    type="button"
+                    aria-pressed={game.plies.length === 0 && game.fen === preset.fen}
+                    onClick={() => load(preset.fen)}
+                    className="rounded-full bg-secondary px-3 py-1 text-xs font-semibold text-secondary-foreground transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-hidden aria-pressed:bg-primary aria-pressed:text-primary-foreground"
+                  >
+                    {preset.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
         </section>
 
         <section className="card-surface p-5" aria-live="polite">
@@ -331,16 +346,29 @@ function LabView({ game, tier }: { game: TrainerGame; tier: Tier }) {
 }
 
 export default function Trainer({ mode }: { mode: TrainerMode }) {
-  const [tierId, setTierId] = useState<TierId>(DEFAULT_TIER);
-  const [graded, setGraded] = useState<GradedMove[]>([]);
+  // Browser-only component, so reading saved stats while rendering is safe.
+  const [saved] = useState(loadStats);
+  const [tierId, setTierId] = useState<TierId>(saved.tier);
+  const [graded, setGraded] = useState<SavedMove[]>(saved.moves);
   const tier = getTier(tierId);
 
-  const record = useCallback((review: MoveReview) => {
-    setGraded((list) => [...list, { quality: review.quality, accuracy: review.accuracy }]);
-  }, []);
+  useEffect(() => {
+    saveStats({ tier: tierId, moves: graded });
+  }, [tierId, graded]);
+
+  const record = useCallback(
+    (review: MoveReview) => {
+      setGraded((list) =>
+        [...list, { quality: review.quality, accuracy: review.accuracy, tier: tierId }].slice(
+          -MAX_SAVED_MOVES,
+        ),
+      );
+    },
+    [tierId],
+  );
 
   const play = useTrainerGame({ versusCoach: true, tier, onReview: record });
-  const lab = useTrainerGame({ versusCoach: false, tier, initialFen: PRESETS[0].fen });
+  const lab = useTrainerGame({ versusCoach: false, tier, initialFen: DEFAULT_LAB_FEN });
 
   return (
     <div className="space-y-5">

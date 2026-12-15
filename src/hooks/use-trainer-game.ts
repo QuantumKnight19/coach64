@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { reviewMove, type MoveReview } from "@/lib/chess/coach";
 import { getEngine, type Analysis } from "@/lib/chess/engine";
 import type { Quality } from "@/lib/chess/quality";
+import { pickMove, type PromotionPiece } from "@/lib/chess/tactics";
 import type { Tier } from "@/lib/chess/tiers";
 
 export interface Ply {
@@ -53,6 +54,12 @@ export function useTrainerGame({ versusCoach, tier, initialFen, onReview }: Opti
   const [engineError, setEngineError] = useState<string | null>(null);
   const [lastMove, setLastMove] = useState<{ from: string; to: string } | null>(null);
   const [playerColor, setPlayerColorState] = useState<Color>("w");
+  const [promotion, setPromotion] = useState<{
+    from: string;
+    to: string;
+    color: Color;
+    fen: string;
+  } | null>(null);
 
   const fail = useCallback((error: unknown) => {
     setEngineError(error instanceof Error ? error.message : "The engine stopped responding");
@@ -121,17 +128,23 @@ export function useTrainerGame({ versusCoach, tier, initialFen, onReview }: Opti
     [coachReply, fail, versusCoach],
   );
 
-  /** Plays the player's move when it is legal; pawns promote to a queen. */
+  /**
+   * Plays the player's move when it is legal. A pawn reaching the last rank
+   * waits for a piece choice instead (see `pendingPromotion`).
+   */
   const tryMove = useCallback(
-    (from: string, to: string): boolean => {
+    (from: string, to: string, piece?: PromotionPiece): boolean => {
       const chess = chessRef.current;
       if (status !== "idle" || chess.isGameOver()) return false;
       if (versusCoach && chess.turn() !== playerRef.current) return false;
-      const candidate = chess
-        .moves({ verbose: true })
-        .find((m) => m.from === from && m.to === to && (!m.promotion || m.promotion === "q"));
-      if (!candidate) return false;
+      const candidate = pickMove(chess.moves({ verbose: true }), from, to, piece);
+      if (candidate === null) return false;
+      if (candidate === "promotion") {
+        setPromotion({ from, to, color: chess.turn(), fen: chess.fen() });
+        return false;
+      }
       const move = chess.move(candidate.san);
+      setPromotion(null);
       const gen = ++generation.current;
       setPlies((list) => [...list, { san: move.san, color: move.color, quality: null }]);
       setLastMove({ from: move.from, to: move.to });
@@ -176,6 +189,7 @@ export function useTrainerGame({ versusCoach, tier, initialFen, onReview }: Opti
       setAnalysis(null);
       setLastMove(null);
       setEngineError(null);
+      setPromotion(null);
       setFen(chess.fen());
       if (versusCoach && chess.turn() !== playerRef.current) void coachReply(gen);
       else {
@@ -200,6 +214,8 @@ export function useTrainerGame({ versusCoach, tier, initialFen, onReview }: Opti
 
   const chess = chessRef.current;
   const turn = chess.turn();
+  // A pending choice only lives for the position it was made in.
+  const pendingPromotion = promotion && promotion.fen === fen ? promotion : null;
   return {
     fen,
     turn,
@@ -215,6 +231,10 @@ export function useTrainerGame({ versusCoach, tier, initialFen, onReview }: Opti
     /** The side whose pieces the player may move right now, or null. */
     movable: status !== "idle" || chess.isGameOver() ? null : versusCoach ? (turn === playerColor ? turn : null) : turn,
     canUndo: status === "idle" && plies.length > 0,
+    pendingPromotion,
+    promote: (piece: PromotionPiece) =>
+      pendingPromotion ? tryMove(pendingPromotion.from, pendingPromotion.to, piece) : false,
+    cancelPromotion: () => setPromotion(null),
     tryMove,
     undo,
     reset,

@@ -88,3 +88,16 @@ export function formatEval(cp: number, mate: number | null): string {
   const pawns = cp / 100;
   return `${pawns > 0 ? "+" : ""}${pawns.toFixed(1)}`;
 }
+
+/** Rolling average accuracy after each move, over the last `window` moves. */
+export function accuracyTrend(moves: readonly GradedMove[], window = 10): number[] {
+  const trend: number[] = [];
+  let sum = 0;
+  moves.forEach((move, index) => {
+    sum += move.accuracy;
+    const dropped = moves[index - window];
+    if (dropped) sum -= dropped.accuracy;
+    trend.push(sum / Math.min(index + 1, window));
+  });
+  return trend;
+}

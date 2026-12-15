@@ -36,3 +36,7 @@ use the editor.
 - The trainer UI (`src/components/trainer/`) is browser-only: load it with `React.lazy` inside `<ClientOnly>`, never import it statically from a route. Why: the board and worker break server rendering.
 - Engine scores are always White's point of view once they leave `engine.ts`. Why: one convention for the eval bar, grading and coaching.
 - Colors passed to the board (squares, arrows) come from tokens in `src/styles.css` via `var(--…)` or `cssVar()`. Why: no hard-coded colors.
+- Saved stats go through `src/lib/chess/stats-store.ts` (parse/serialize are pure and tested; only `loadStats`/`saveStats` touch `localStorage`), called from `Trainer.tsx`. Why: one storage key and one validation path for old or damaged data.
+- Promotion: `pickMove` in `tactics.ts` decides when a piece choice is needed; the hook holds the pending choice and `Board.tsx` shows the picker. Why: the rule stays testable without the board.
+- FEN Lab presets live in `src/lib/chess/presets.ts`. Why: tests check every preset is a legal position.
+

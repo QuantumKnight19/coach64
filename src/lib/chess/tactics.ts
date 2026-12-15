@@ -14,6 +14,27 @@ export function uciOf(move: Move): string {
   return move.from + move.to + (move.promotion ?? "");
 }
 
+export type PromotionPiece = "q" | "r" | "b" | "n";
+export const PROMOTION_PIECES: readonly PromotionPiece[] = ["q", "r", "b", "n"];
+
+/**
+ * The legal move between two squares. A pawn reaching the last rank needs a
+ * piece choice first: without one the answer is "promotion".
+ */
+export function pickMove(
+  moves: readonly Move[],
+  from: string,
+  to: string,
+  promotion?: PromotionPiece,
+): Move | "promotion" | null {
+  const options = moves.filter((move) => move.from === from && move.to === to);
+  const first = options[0];
+  if (!first) return null;
+  if (!first.promotion) return first;
+  if (!promotion) return "promotion";
+  return options.find((move) => move.promotion === promotion) ?? null;
+}
+
 /** The legal move a UCI string names in a position, or null. */
 export function uciToMove(fen: string, uci: string | undefined): Move | null {
   if (!uci) return null;

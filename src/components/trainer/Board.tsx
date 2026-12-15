@@ -1,14 +1,82 @@
-import { useMemo, useState } from "react";
-import { Chessboard } from "react-chessboard";
+import { useEffect, useMemo, useState } from "react";
+import { Chessboard, defaultArrowOptions, defaultPieces } from "react-chessboard";
 import type { CSSProperties } from "react";
 
 import type { TrainerGame } from "@/hooks/use-trainer-game";
 import { formatEval, winPercent } from "@/lib/chess/quality";
+import { PIECE_NAME, PROMOTION_PIECES } from "@/lib/chess/tactics";
 
 export interface BoardArrow {
   startSquare: string;
   endSquare: string;
   color: string;
+}
+
+/** A square ringed to go with an arrow. */
+export interface BoardMark {
+  square: string;
+  color: string;
+}
+
+const ARROW_OPTIONS = {
+  ...defaultArrowOptions,
+  opacity: 0.6,
+  arrowWidthDenominator: 6,
+  arrowStartOffset: 0.2,
+};
+
+/** The piece choice shown over the promotion square, queen nearest the pawn's last rank. */
+function PromotionPicker({ game, orientation }: { game: TrainerGame; orientation: "white" | "black" }) {
+  const pending = game.pendingPromotion;
+  const cancel = game.cancelPromotion;
+  const open = pending !== null;
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") cancel();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, cancel]);
+  if (!pending) return null;
+
+  const file = "abcdefgh".indexOf(pending.to.charAt(0));
+  const column = orientation === "white" ? file : 7 - file;
+  const atTop = (pending.color === "w") === (orientation === "white");
+  return (
+    <div className="absolute inset-0 z-20">
+      <button
+        type="button"
+        aria-label="Cancel promotion"
+        onClick={cancel}
+        className="absolute inset-0 cursor-default bg-promotion-veil"
+      />
+      <div
+        role="dialog"
+        aria-label="Choose a piece to promote to"
+        className={`absolute flex w-[12.5%] animate-rise overflow-hidden rounded-xl bg-card shadow-glow ring-1 ring-border ${
+          atTop ? "top-0 flex-col" : "bottom-0 flex-col-reverse"
+        }`}
+        style={{ left: `${column * 12.5}%` }}
+      >
+        {PROMOTION_PIECES.map((piece, index) => {
+          const render = defaultPieces[pending.color + piece.toUpperCase()];
+          return (
+            <button
+              key={piece}
+              type="button"
+              autoFocus={index === 0}
+              aria-label={`Promote to ${PIECE_NAME[piece]}`}
+              onClick={() => game.promote(piece)}
+              className="aspect-square w-full p-[8%] transition-colors hover:bg-sky-soft focus-visible:bg-indigo-soft focus-visible:outline-hidden"
+            >
+              {render ? render() : piece.toUpperCase()}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
 }
 
 function kingSquare(fen: string, color: "w" | "b"): string | null {
@@ -54,10 +122,12 @@ export function Board({
   game,
   orientation,
   arrows,
+  marks,
 }: {
   game: TrainerGame;
   orientation: "white" | "black";
   arrows: BoardArrow[];
+  marks: BoardMark[];
 }) {
   const [picked, setPicked] = useState<{ square: string; fen: string } | null>(null);
   // A selection only lives for the position it was made in.
@@ -77,7 +147,13 @@ export function Board({
       const square = kingSquare(game.fen, game.turn);
       if (square) styles[square] = { backgroundColor: "var(--board-check)" };
     }
-    if (selected) styles[selected] = { backgroundColor: "var(--board-selected)" };
+    for (const mark of marks) {
+      styles[mark.square] = {
+        ...styles[mark.square],
+        boxShadow: `inset 0 0 0 4px color-mix(in oklch, ${mark.color} 65%, transparent)`,
+      };
+    }
+    if (selected) styles[selected] = { ...styles[selected], backgroundColor: "var(--board-selected)" };
     for (const target of targets) {
       styles[target] = {
         ...styles[target],
@@ -85,15 +161,16 @@ export function Board({
       };
     }
     return styles;
-  }, [game.lastMove, game.inCheck, game.fen, game.turn, selected, targets]);
+  }, [game.lastMove, game.inCheck, game.fen, game.turn, selected, targets, marks]);
 
   return (
     <div className="flex gap-3">
       <EvalBar game={game} orientation={orientation} />
       <div
         data-testid="board"
-        className="min-w-0 flex-1 overflow-hidden rounded-2xl shadow-card ring-1 ring-border"
+        className="relative min-w-0 flex-1 overflow-hidden rounded-2xl shadow-card ring-1 ring-border"
       >
+        <PromotionPicker game={game} orientation={orientation} />
         <Chessboard
           options={{
             id: "trainer-board",
@@ -103,6 +180,7 @@ export function Board({
             showAnimations: true,
             allowDrawingArrows: false,
             arrows,
+            arrowOptions: ARROW_OPTIONS,
             squareStyles,
             lightSquareStyle: { backgroundColor: "var(--board-light)" },
             darkSquareStyle: { backgroundColor: "var(--board-dark)" },

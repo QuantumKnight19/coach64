@@ -81,6 +81,7 @@
   --color-q-inaccuracy: var(--q-inaccuracy);
   --color-q-mistake: var(--q-mistake);
   --color-q-blunder: var(--q-blunder);
+  --color-promotion-veil: var(--promotion-veil);
   --color-cca-check: var(--cca-check);
   --color-cca-capture: var(--cca-capture);
   --color-cca-attack: var(--cca-attack);
@@ -161,6 +162,7 @@
   --cca-capture: oklch(0.74 0.17 70);
   --cca-attack: oklch(0.62 0.17 245);
   --arrow-best: oklch(0.64 0.17 158);
+  --promotion-veil: oklch(0.985 0.01 235 / 55%);
   --eval-light: oklch(0.995 0.003 240);
   --eval-dark: oklch(0.3 0.07 268);
 }
