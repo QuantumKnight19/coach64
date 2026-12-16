@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 
 import { useTrainerGame, type TrainerGame } from "@/hooks/use-trainer-game";
 import { buildHint, explainPosition, type MoveReview } from "@/lib/chess/coach";
-import { DEFAULT_LAB_FEN, PRESET_GROUPS } from "@/lib/chess/presets";
+import { DEFAULT_ANALYSIS_FEN, PRESET_GROUPS } from "@/lib/chess/presets";
 import { formatEval } from "@/lib/chess/quality";
 import { MAX_SAVED_MOVES, loadStats, saveStats, type SavedMove } from "@/lib/chess/stats-store";
 import { rankForcing, sanLine, scanCca, type CcaKind } from "@/lib/chess/tactics";
@@ -373,8 +373,8 @@ export default function Trainer({ mode }: { mode: TrainerMode }) {
   const tier = getTier(tierId);
 
   useEffect(() => {
-    saveStats({ tier: tierId, moves: graded });
-  }, [tierId, graded]);
+    saveStats({ tier: tierId, moves: graded, games: saved.games });
+  }, [tierId, graded, saved.games]);
 
   const record = useCallback(
     (review: MoveReview) => {
@@ -389,7 +389,7 @@ export default function Trainer({ mode }: { mode: TrainerMode }) {
 
   const play = useTrainerGame({ versusCoach: true, tier, warn: true, onReview: record });
   const test = useTrainerGame({ versusCoach: true, tier, onReview: record });
-  const lab = useTrainerGame({ versusCoach: false, tier, initialFen: DEFAULT_LAB_FEN });
+  const lab = useTrainerGame({ versusCoach: false, tier, initialFen: DEFAULT_ANALYSIS_FEN });
 
   return (
     <div className="space-y-5">
