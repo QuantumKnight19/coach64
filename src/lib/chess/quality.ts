@@ -101,3 +101,38 @@ export function accuracyTrend(moves: readonly GradedMove[], window = 10): number
   });
   return trend;
 }
+
+/** Engine scores beyond this many centipawns count as this, so a mate score can't swamp an average. */
+export const CP_CAP = 1000;
+
+/** Centipawns a move gave up, from the mover's score before and after it. */
+export function centipawnLoss(cpBefore: number, cpAfter: number, playedBest: boolean): number {
+  if (playedBest) return 0;
+  const cap = (cp: number) => Math.max(-CP_CAP, Math.min(CP_CAP, cp));
+  return Math.max(0, cap(cpBefore) - cap(cpAfter));
+}
+
+/** Average centipawn loss over the moves that recorded one; null when none did. */
+export function averageCpLoss(moves: readonly { cpLoss?: number }[]): number | null {
+  let sum = 0;
+  let count = 0;
+  for (const move of moves) {
+    if (move.cpLoss === undefined) continue;
+    sum += move.cpLoss;
+    count += 1;
+  }
+  return count ? sum / count : null;
+}
+
+const CLEAN: readonly Quality[] = ["brilliant", "best", "good"];
+
+/** The longest run of moves with no inaccuracy, mistake or blunder. */
+export function longestCleanStreak(moves: readonly GradedMove[]): number {
+  let best = 0;
+  let run = 0;
+  for (const move of moves) {
+    run = CLEAN.includes(move.quality) ? run + 1 : 0;
+    best = Math.max(best, run);
+  }
+  return best;
+}

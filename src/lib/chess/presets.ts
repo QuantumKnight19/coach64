@@ -48,5 +48,5 @@ export const PRESET_GROUPS = [
   { label: "Endgames", presets: ENDGAME_PRESETS },
 ] as const;
 
-/** The position the lab opens with. */
-export const DEFAULT_LAB_FEN = START_FEN;
+/** The position the analysis board opens with. */
+export const DEFAULT_ANALYSIS_FEN = START_FEN;

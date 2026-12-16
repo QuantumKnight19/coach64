@@ -7,8 +7,7 @@ import {
   moveAccuracy,
   winLoss,
   winPercent,
-  type Quality,
-} from "./quality";
+  type Quality, centipawnLoss } from "./quality";
 import {
   PIECE_NAME,
   PIECE_VALUE,
@@ -41,6 +40,8 @@ export interface MoveReview {
   to: string;
   mover: Color;
   accuracy: number;
+  /** Centipawns the move gave up, capped (see `centipawnLoss`). */
+  cpLoss: number;
   explanation: string;
   tip: string | null;
   /** The engine's first choice, when the played move was not it. */
@@ -129,6 +130,7 @@ export function reviewMove(input: {
     to: move.to,
     mover: move.color,
     accuracy: moveAccuracy(loss),
+    cpLoss: centipawnLoss(sign * before.cp, sign * after.cp, playedBest),
     fenBefore: move.before,
     betterMove: best ? { from: best.from, to: best.to, san: best.san } : null,
   };

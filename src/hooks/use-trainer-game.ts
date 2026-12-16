@@ -9,6 +9,8 @@ import type { Tier } from "@/lib/chess/tiers";
 
 export interface Ply {
   san: string;
+  from: string;
+  to: string;
   color: Color;
   quality: Quality | null;
   /** The player's graded move; null for the coach's moves and while grading. */
@@ -25,6 +27,9 @@ interface FuturePly {
 }
 
 /** "warning": the player's move is on the board, waiting for them to keep or rethink it. */
+/** How a game against the computer ended, for the player. */
+export type Outcome = "win" | "loss" | "draw";
+
 export type GameStatus = "idle" | "grading" | "thinking" | "warning";
 
 interface Options {
@@ -86,6 +91,10 @@ export function useTrainerGame({ versusCoach, tier, initialFen, warn = false, on
     fen: string;
   } | null>(null);
   const [future, setFuture] = useState<FuturePly[]>([]);
+  const [startFen, setStartFen] = useState(() => chessRef.current.fen());
+  const [gameId, setGameId] = useState(0);
+  /** The side that resigned, or null. */
+  const [resigned, setResigned] = useState<Color | null>(null);
 
   const fail = useCallback((error: unknown) => {
     setEngineError(error instanceof Error ? error.message : "The engine stopped responding");
@@ -119,7 +128,15 @@ export function useTrainerGame({ versusCoach, tier, initialFen, warn = false, on
           chess.move(move.san);
           setPlies((list) => [
             ...list,
-            { san: move.san, color: move.color, quality: null, review: null, fenAfter: move.after },
+            {
+              san: move.san,
+              from: move.from,
+              to: move.to,
+              color: move.color,
+              quality: null,
+              review: null,
+              fenAfter: move.after,
+            },
           ]);
           setLastMove({ from: move.from, to: move.to });
           setFen(chess.fen());
@@ -181,7 +198,7 @@ export function useTrainerGame({ versusCoach, tier, initialFen, warn = false, on
   const tryMove = useCallback(
     (from: string, to: string, piece?: PromotionPiece, assisted = false): boolean => {
       const chess = chessRef.current;
-      if (status !== "idle" || chess.isGameOver()) return false;
+      if (status !== "idle" || resigned || chess.isGameOver()) return false;
       if (versusCoach && chess.turn() !== playerRef.current) return false;
       const candidate = pickMove(chess.moves({ verbose: true }), from, to, piece);
       if (candidate === null) return false;
@@ -196,7 +213,15 @@ export function useTrainerGame({ versusCoach, tier, initialFen, warn = false, on
       const gen = ++generation.current;
       setPlies((list) => [
         ...list,
-        { san: move.san, color: move.color, quality: null, review: null, fenAfter: move.after },
+        {
+          san: move.san,
+          from: move.from,
+          to: move.to,
+          color: move.color,
+          quality: null,
+          review: null,
+          fenAfter: move.after,
+        },
       ]);
       setLastMove({ from: move.from, to: move.to });
       setFen(chess.fen());
@@ -204,7 +229,7 @@ export function useTrainerGame({ versusCoach, tier, initialFen, warn = false, on
       void grade(gen, move, assisted);
       return true;
     },
-    [grade, status, versusCoach],
+    [grade, resigned, status, versusCoach],
   );
 
   /** After a coach warning: keep the move anyway. */
@@ -239,7 +264,7 @@ export function useTrainerGame({ versusCoach, tier, initialFen, warn = false, on
   /** Takes back the player's last move, and the coach's answer to it. */
   const undo = useCallback(() => {
     const chess = chessRef.current;
-    if (status !== "idle") return;
+    if (status !== "idle" || resigned) return;
     let count = 1;
     if (versusCoach && chess.turn() === playerRef.current) count = 2;
     count = Math.min(count, chess.history().length);
@@ -254,7 +279,18 @@ export function useTrainerGame({ versusCoach, tier, initialFen, warn = false, on
     setFen(chess.fen());
     if (versusCoach && chess.turn() !== playerRef.current) void coachReply(gen);
     else void analyseCurrent(gen);
-  }, [analyseCurrent, coachReply, status, versusCoach]);
+  }, [analyseCurrent, coachReply, resigned, status, versusCoach]);
+
+  /** Gives up a game against the computer; whatever the engine was doing is dropped. */
+  const resign = useCallback(() => {
+    if (!versusCoach || resigned || chessRef.current.isGameOver()) return;
+    generation.current += 1;
+    pausedRef.current = null;
+    setWarning(null);
+    setPromotion(null);
+    setStatus("idle");
+    setResigned(playerRef.current);
+  }, [resigned, versusCoach]);
 
   /** Analysis board only: steps back or forward so that `count` moves are on the board. */
   const goTo = useCallback(
@@ -311,6 +347,9 @@ export function useTrainerGame({ versusCoach, tier, initialFen, warn = false, on
       setLastMove(null);
       setEngineError(null);
       setPromotion(null);
+      setResigned(null);
+      setGameId((id) => id + 1);
+      setStartFen(chess.fen());
       setFen(chess.fen());
       if (versusCoach && chess.turn() !== playerRef.current) void coachReply(gen);
       else {
@@ -337,12 +376,21 @@ export function useTrainerGame({ versusCoach, tier, initialFen, warn = false, on
   const turn = chess.turn();
   // A pending choice only lives for the position it was made in.
   const pendingPromotion = promotion && promotion.fen === fen ? promotion : null;
+  const result = resigned
+    ? `You resigned — ${resigned === "w" ? "Black" : "White"} wins`
+    : resultOf(chess);
+  let outcome: Outcome | null = null;
+  if (versusCoach && result) {
+    if (resigned) outcome = "loss";
+    else if (chess.isCheckmate()) outcome = turn === playerColor ? "loss" : "win";
+    else outcome = "draw";
+  }
   return {
     fen,
     turn,
     plies,
     /** Stepped-back moves that `goTo` can replay, next one first. */
-    upcoming: future,
+    upcoming: future.map((item) => item.ply),
     review,
     /** The move the coach is asking the player to rethink, or null. */
     warning: status === "warning" ? warning : null,
@@ -352,10 +400,16 @@ export function useTrainerGame({ versusCoach, tier, initialFen, warn = false, on
     lastMove,
     playerColor,
     inCheck: chess.isCheck(),
-    result: resultOf(chess),
+    result,
+    /** Set once a game against the computer is over. */
+    outcome,
+    /** Changes with every new game or loaded position. */
+    gameId,
+    /** The position the game or line started from. */
+    startFen,
     /** The side whose pieces the player may move right now, or null. */
-    movable: status !== "idle" || chess.isGameOver() ? null : versusCoach ? (turn === playerColor ? turn : null) : turn,
-    canUndo: status === "idle" && plies.length > 0,
+    movable: status !== "idle" || resigned || chess.isGameOver() ? null : versusCoach ? (turn === playerColor ? turn : null) : turn,
+    canUndo: status === "idle" && !resigned && plies.length > 0,
     pendingPromotion,
     promote: (piece: PromotionPiece) =>
       pendingPromotion ? tryMove(pendingPromotion.from, pendingPromotion.to, piece) : false,
@@ -364,6 +418,7 @@ export function useTrainerGame({ versusCoach, tier, initialFen, warn = false, on
     playAnyway,
     rethink,
     undo,
+    resign,
     goTo,
     reset,
     legalTargets,
