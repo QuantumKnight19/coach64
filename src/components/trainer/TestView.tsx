@@ -1,17 +1,38 @@
 import { Chess } from "chess.js";
-import { ArrowLeftRight, CircleAlert, ClipboardList, LoaderCircle, Plus, Swords, Trophy } from "lucide-react";
+import {
+  ArrowLeftRight,
+  CircleAlert,
+  ClipboardList,
+  LoaderCircle,
+  Plus,
+  Swords,
+  Trophy,
+} from "lucide-react";
 import { useMemo, useState } from "react";
 
 import type { TrainerGame } from "@/hooks/use-trainer-game";
-import { moveLabel, summarizeGame, type GameSummary, type ReviewedMove } from "@/lib/chess/game-review";
+import {
+  moveLabel,
+  summarizeGame,
+  type GameSummary,
+  type ReviewedMove,
+} from "@/lib/chess/game-review";
 import { QUALITIES, QUALITY_LABEL } from "@/lib/chess/quality";
 import type { Tier } from "@/lib/chess/tiers";
 
 import { Board, type BoardArrow, type BoardMark } from "./Board";
-import { MoveList, PillButton } from "./parts";
+import { MoveList, PillButton, ResignButton } from "./parts";
 import { QUALITY_STYLE, QUALITY_SYMBOL, cssVar } from "./quality-style";
 
-function MatchCard({ game, tier, reviewing }: { game: TrainerGame; tier: Tier; reviewing: boolean }) {
+function MatchCard({
+  game,
+  tier,
+  reviewing,
+}: {
+  game: TrainerGame;
+  tier: Tier;
+  reviewing: boolean;
+}) {
   const side = game.playerColor === "w" ? "White" : "Black";
   const busy = game.status !== "idle";
   return (
@@ -32,12 +53,18 @@ function MatchCard({ game, tier, reviewing }: { game: TrainerGame; tier: Tier; r
         </p>
       ) : null}
       {game.result ? (
-        <p data-testid="match-result" className="mt-4 flex items-center gap-2 rounded-xl bg-emerald-soft p-3 text-sm font-semibold">
+        <p
+          data-testid="match-result"
+          className="mt-4 flex items-center gap-2 rounded-xl bg-emerald-soft p-3 text-sm font-semibold"
+        >
           <Trophy className="size-4 shrink-0 text-emerald" />
           {game.result}
         </p>
       ) : (
-        <p data-testid="match-status" className="mt-4 flex items-center gap-2 text-[15px] leading-relaxed">
+        <p
+          data-testid="match-status"
+          className="mt-4 flex items-center gap-2 text-[15px] leading-relaxed"
+        >
           {busy ? <LoaderCircle className="size-4 shrink-0 animate-spin text-primary" /> : null}
           {reviewing
             ? "Match paused for review."
@@ -48,7 +75,8 @@ function MatchCard({ game, tier, reviewing }: { game: TrainerGame; tier: Tier; r
       )}
       {!reviewing ? (
         <p className="mt-2 text-sm text-muted-foreground">
-          No hints, no warnings, no take-backs. Your moves are graded quietly and shown in the review.
+          No hints, no warnings, no take-backs. Your moves are graded quietly and shown in the
+          review.
         </p>
       ) : null}
     </section>
@@ -91,7 +119,9 @@ function ReviewList({
                   }`}
                 >
                   <span className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
-                    <span className="truncate font-mono text-sm font-semibold">{moveLabel(item)}</span>
+                    <span className="truncate font-mono text-sm font-semibold">
+                      {moveLabel(item)}
+                    </span>
                     <span
                       className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${QUALITY_STYLE[review.quality].badge}`}
                     >
@@ -101,10 +131,15 @@ function ReviewList({
                   </span>
                   {review.betterMove ? (
                     <span className="mt-1 block text-xs text-muted-foreground">
-                      Better was <span className="font-mono font-semibold text-emerald">{review.betterMove.san}</span>
+                      Better was{" "}
+                      <span className="font-mono font-semibold text-emerald">
+                        {review.betterMove.san}
+                      </span>
                     </span>
                   ) : null}
-                  {on ? <span className="mt-2 block text-sm leading-relaxed">{review.explanation}</span> : null}
+                  {on ? (
+                    <span className="mt-2 block text-sm leading-relaxed">{review.explanation}</span>
+                  ) : null}
                 </button>
               </li>
             );
@@ -131,11 +166,16 @@ function GameReview({
         Post-game review
       </h2>
       {summary.moves === 0 ? (
-        <p className="mt-3 text-sm text-muted-foreground">Play a move or two and your review appears here.</p>
+        <p className="mt-3 text-sm text-muted-foreground">
+          Play a move or two and your review appears here.
+        </p>
       ) : (
         <>
           <div className="mt-3 flex items-baseline gap-2">
-            <span data-testid="review-accuracy" className="text-brand text-4xl font-extrabold tabular-nums">
+            <span
+              data-testid="review-accuracy"
+              className="text-brand text-4xl font-extrabold tabular-nums"
+            >
               {summary.accuracy.toFixed(1)}%
             </span>
             <span className="text-sm text-muted-foreground">
@@ -201,6 +241,19 @@ export function TestView({ game, tier }: { game: TrainerGame; tier: Tier }) {
   );
   const summary = useMemo(() => summarizeGame(reviewed), [reviewed]);
   const focus = reviewing ? (reviewed.find((item) => item.ply === focusPly)?.review ?? null) : null;
+  const focusIndex = reviewed.findIndex((item) => item.ply === focusPly);
+  const stepBoard = (direction: -1 | 1) => {
+    if (!focus) {
+      game.goTo(game.plies.length + direction);
+      return;
+    }
+    const next = reviewed[focusIndex + direction];
+    if (next) setFocusPly(next.ply);
+    else {
+      setFocusPly(null);
+      game.goTo(direction < 0 ? 0 : game.plies.length);
+    }
+  };
 
   // While reviewing, the board is a picture: the focused moment, or the game as it stands.
   const shown: TrainerGame = useMemo(() => {
@@ -252,6 +305,10 @@ export function TestView({ game, tier }: { game: TrainerGame; tier: Tier }) {
           arrows={arrows}
           marks={marks}
           showEval={false}
+          onStep={stepBoard}
+          canStepBackward={focus ? focusIndex > 0 || game.plies.length > 0 : game.canStepBackward}
+          canStepForward={focus ? true : game.canStepForward}
+          {...(focus ? { navigation: { current: focusIndex + 1, total: reviewed.length } } : {})}
         />
         <div className="flex flex-wrap gap-2">
           <PillButton onClick={() => restart()}>
@@ -274,6 +331,7 @@ export function TestView({ game, tier }: { game: TrainerGame; tier: Tier }) {
               {opened ? "Back to match" : "Review Game"}
             </PillButton>
           ) : null}
+          {game.result === null ? <ResignButton onResign={game.resign} /> : null}
         </div>
       </div>
       <div className="min-w-0 space-y-4">

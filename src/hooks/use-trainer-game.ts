@@ -123,7 +123,9 @@ export function useTrainerGame({ versusCoach, tier, initialFen, warn = false, on
           sleep(450),
         ]);
         if (gen !== generation.current) return;
-        const move = chess.moves({ verbose: true }).find((m) => m.from + m.to + (m.promotion ?? "") === uci);
+        const move = chess
+          .moves({ verbose: true })
+          .find((m) => m.from + m.to + (m.promotion ?? "") === uci);
         if (move) {
           chess.move(move.san);
           setPlies((list) => [
@@ -157,7 +159,9 @@ export function useTrainerGame({ versusCoach, tier, initialFen, warn = false, on
       setAnalysis(after);
       setPlies((list) => {
         const index = list.length - 1;
-        return list.map((ply, i) => (i === index ? { ...ply, quality: result.quality, review: result } : ply));
+        return list.map((ply, i) =>
+          i === index ? { ...ply, quality: result.quality, review: result } : ply,
+        );
       });
       // A move the coach played for the player says nothing about their accuracy.
       if (!assisted) onReviewRef.current?.(result);
@@ -292,11 +296,11 @@ export function useTrainerGame({ versusCoach, tier, initialFen, warn = false, on
     setResigned(playerRef.current);
   }, [resigned, versusCoach]);
 
-  /** Analysis board only: steps back or forward so that `count` moves are on the board. */
+  /** Steps back or forward so that `count` moves are on the board. */
   const goTo = useCallback(
     (count: number) => {
       const chess = chessRef.current;
-      if (versusCoach || status !== "idle") return;
+      if (status !== "idle") return;
       const target = Math.max(0, Math.min(count, plies.length + future.length));
       if (target === plies.length) return;
       let nextPlies: Ply[];
@@ -326,7 +330,7 @@ export function useTrainerGame({ versusCoach, tier, initialFen, warn = false, on
       setFen(chess.fen());
       void analyseCurrent(gen);
     },
-    [analyseCurrent, future, plies, status, versusCoach],
+    [analyseCurrent, future, plies, status],
   );
 
   const reset = useCallback(
@@ -408,8 +412,17 @@ export function useTrainerGame({ versusCoach, tier, initialFen, warn = false, on
     /** The position the game or line started from. */
     startFen,
     /** The side whose pieces the player may move right now, or null. */
-    movable: status !== "idle" || resigned || chess.isGameOver() ? null : versusCoach ? (turn === playerColor ? turn : null) : turn,
+    movable:
+      status !== "idle" || resigned || chess.isGameOver()
+        ? null
+        : versusCoach
+          ? turn === playerColor
+            ? turn
+            : null
+          : turn,
     canUndo: status === "idle" && !resigned && plies.length > 0,
+    canStepBackward: status === "idle" && plies.length > 0,
+    canStepForward: status === "idle" && future.length > 0,
     pendingPromotion,
     promote: (piece: PromotionPiece) =>
       pendingPromotion ? tryMove(pendingPromotion.from, pendingPromotion.to, piece) : false,

@@ -1,4 +1,4 @@
-/** Board colour sets; the colours themselves are `[data-board="…"]` rules in `src/styles.css`. */
+/** Board colour sets; the colours themselves are `[data-board-theme="…"]` rules in `src/styles.css`. */
 export const BOARD_THEMES = [
   { id: "sky", name: "Sky" },
   { id: "classic", name: "Classic wood" },

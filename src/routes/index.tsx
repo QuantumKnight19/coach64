@@ -1,5 +1,5 @@
 import { ClientOnly, Link, createFileRoute } from "@tanstack/react-router";
-import { ChartColumn, ChessKnight, FlaskConical, GraduationCap, Swords } from "lucide-react";
+import { ChartColumn, ChessKnight, GraduationCap, Search, Swords } from "lucide-react";
 import { Suspense, lazy } from "react";
 
 import type { TrainerMode } from "@/components/trainer/Trainer";
@@ -14,9 +14,10 @@ const DESCRIPTION =
 // The home route ships no og:image, so serve-time hosting can inject the
 // project's social preview (explicit og:image or latest screenshot).
 export const Route = createFileRoute("/")({
-  validateSearch: (search: Record<string, unknown>): { mode?: "test" | "lab" | "stats" } => {
+  validateSearch: (search: Record<string, unknown>): { mode?: "test" | "analysis" | "stats" } => {
     const mode = search["mode"];
-    return mode === "test" || mode === "lab" || mode === "stats" ? { mode } : {};
+    if (mode === "lab") return { mode: "analysis" };
+    return mode === "test" || mode === "analysis" || mode === "stats" ? { mode } : {};
   },
   head: () => ({
     meta: [
@@ -34,7 +35,7 @@ export const Route = createFileRoute("/")({
 const TABS = [
   { mode: "play", label: "Coach Mode", icon: GraduationCap, search: {} },
   { mode: "test", label: "Test Your Skills", icon: Swords, search: { mode: "test" } },
-  { mode: "lab", label: "FEN Lab", icon: FlaskConical, search: { mode: "lab" } },
+  { mode: "analysis", label: "Analysis Board", icon: Search, search: { mode: "analysis" } },
   { mode: "stats", label: "Session Stats", icon: ChartColumn, search: { mode: "stats" } },
 ] as const;
 

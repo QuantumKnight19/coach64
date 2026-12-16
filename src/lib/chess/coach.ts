@@ -374,7 +374,7 @@ function phaseHint(fen: string): string | null {
   return null;
 }
 
-/** Plain-language read of a position for the FEN lab. */
+/** Plain-language read of a position for the Analysis Board. */
 export function explainPosition(tier: TierId, analysis: Analysis): PositionBrief {
   const chess = new Chess(analysis.fen);
   const toMove = chess.turn() === "w" ? "White" : "Black";

@@ -1,6 +1,8 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import type { Ply } from "@/hooks/use-trainer-game";
+
+import { Flag, X } from "lucide-react";
 
 import { QUALITY_STYLE } from "./quality-style";
 
@@ -28,6 +30,47 @@ export function PillButton({
   );
 }
 
+export function ResignButton({ onResign }: { onResign: () => void }) {
+  const [confirming, setConfirming] = useState(false);
+
+  if (confirming) {
+    return (
+      <div className="inline-flex items-center gap-2 rounded-full border border-destructive/30 bg-card px-3 py-1.5">
+        <span className="text-sm font-semibold">Resign this game?</span>
+        <button
+          type="button"
+          onClick={() => {
+            onResign();
+            setConfirming(false);
+          }}
+          className="rounded-full bg-destructive px-3 py-1 text-xs font-bold text-destructive-foreground focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-hidden"
+        >
+          Confirm
+        </button>
+        <button
+          type="button"
+          aria-label="Cancel resignation"
+          onClick={() => setConfirming(false)}
+          className="grid size-6 place-items-center rounded-full text-muted-foreground hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-hidden"
+        >
+          <X className="size-3.5" />
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={() => setConfirming(true)}
+      className="inline-flex items-center gap-2 rounded-full border border-destructive/35 bg-card px-4 py-2 text-sm font-semibold text-destructive transition-colors hover:bg-destructive/10 focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-hidden"
+    >
+      <Flag className="size-4" />
+      Resign
+    </button>
+  );
+}
+
 export function MoveList({
   plies,
   numbered,
@@ -44,7 +87,10 @@ export function MoveList({
       {plies.length === 0 ? (
         <p className="mt-3 text-sm text-muted-foreground">No moves yet.</p>
       ) : (
-        <ol data-testid="move-list" className="mt-3 flex max-h-40 flex-wrap gap-x-1.5 gap-y-1.5 overflow-y-auto">
+        <ol
+          data-testid="move-list"
+          className="mt-3 flex max-h-40 flex-wrap gap-x-1.5 gap-y-1.5 overflow-y-auto"
+        >
           {plies.map((ply, index) => (
             <li
               key={index}

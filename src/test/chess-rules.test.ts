@@ -6,8 +6,17 @@ import { buildHint, reviewMove, type MoveReview } from "@/lib/chess/coach";
 import type { Analysis } from "@/lib/chess/engine";
 import { summarizeGame } from "@/lib/chess/game-review";
 import { ENDGAME_PRESETS, OPENING_PRESETS } from "@/lib/chess/presets";
-import { accuracyTrend, classifyMove, moveAccuracy, summarize, winPercent } from "@/lib/chess/quality";
+import {
+  accuracyTrend,
+  averageCpLoss,
+  classifyMove,
+  longestCleanStreak,
+  moveAccuracy,
+  summarize,
+  winPercent,
+} from "@/lib/chess/quality";
 import { MAX_SAVED_MOVES, parseStats, serializeStats } from "@/lib/chess/stats-store";
+import { BOARD_THEMES, DEFAULT_BOARD_THEME, parseBoardTheme } from "@/lib/chess/board-themes";
 import { isSacrifice, pickMove, rankForcing, scanCca, uciToMove } from "@/lib/chess/tactics";
 import { MOVES_TO_MASTER, getTier, tierProgress } from "@/lib/chess/tiers";
 
@@ -48,6 +57,28 @@ describe("move quality", () => {
     expect(summary.accuracy).toBe(60);
     expect(summary.counts.best).toBe(1);
     expect(summary.counts.blunder).toBe(1);
+  });
+
+  it("calculates centipawn loss and the longest clean streak", () => {
+    expect(averageCpLoss([{ cpLoss: 20 }, {}, { cpLoss: 80 }])).toBe(50);
+    expect(
+      longestCleanStreak([
+        { quality: "best", accuracy: 100 },
+        { quality: "good", accuracy: 95 },
+        { quality: "mistake", accuracy: 40 },
+        { quality: "brilliant", accuracy: 100 },
+      ]),
+    ).toBe(2);
+    expect(averageCpLoss([])).toBeNull();
+  });
+});
+
+describe("board themes", () => {
+  it("accepts each palette and falls back for unknown values", () => {
+    expect(BOARD_THEMES).toHaveLength(6);
+    for (const theme of BOARD_THEMES) expect(parseBoardTheme(theme.id)).toBe(theme.id);
+    expect(parseBoardTheme("unknown")).toBe(DEFAULT_BOARD_THEME);
+    expect(parseBoardTheme(null)).toBe(DEFAULT_BOARD_THEME);
   });
 });
 
@@ -116,27 +147,42 @@ describe("saved stats", () => {
     const stats = {
       tier: "club" as const,
       moves: [
-        { quality: "best" as const, accuracy: 100, tier: "club" as const },
+        {
+          quality: "best" as const,
+          accuracy: 100,
+          tier: "club" as const,
+          cpLoss: 0,
+          san: "Nf3",
+          fen: "start",
+          better: "e4",
+        },
         { quality: "blunder" as const, accuracy: 12.5, tier: "beginner" as const },
       ],
+      games: [{ outcome: "loss" as const, mode: "test" as const, tier: "club" as const }],
     };
     expect(parseStats(serializeStats(stats))).toEqual(stats);
   });
 
   it("start empty when nothing usable is saved", () => {
     for (const raw of [null, "", "not json", "42", '{"moves":"x"}']) {
-      expect(parseStats(raw)).toEqual({ tier: "beginner", moves: [] });
+      expect(parseStats(raw)).toEqual({ tier: "beginner", moves: [], games: [] });
     }
   });
 
   it("drop damaged moves and keep the good ones", () => {
     const raw = JSON.stringify({
       tier: "nope",
-      moves: [{ quality: "good", accuracy: 90 }, { quality: "great", accuracy: 90 }, { quality: "best" }, null],
+      moves: [
+        { quality: "good", accuracy: 90 },
+        { quality: "great", accuracy: 90 },
+        { quality: "best" },
+        null,
+      ],
     });
     expect(parseStats(raw)).toEqual({
       tier: "beginner",
       moves: [{ quality: "good", accuracy: 90, tier: "beginner" }],
+      games: [],
     });
   });
 
@@ -146,7 +192,7 @@ describe("saved stats", () => {
       accuracy: i % 100,
       tier: "beginner" as const,
     }));
-    const back = parseStats(serializeStats({ tier: "beginner", moves }));
+    const back = parseStats(serializeStats({ tier: "beginner", moves, games: [] }));
     expect(back.moves).toHaveLength(MAX_SAVED_MOVES);
     expect(back.moves.at(-1)).toEqual(moves.at(-1));
   });
@@ -157,7 +203,7 @@ describe("saved stats", () => {
   });
 });
 
-describe("lab presets", () => {
+describe("Analysis Board presets", () => {
   it("are all legal positions", () => {
     for (const preset of [...OPENING_PRESETS, ...ENDGAME_PRESETS]) {
       expect(validateFen(preset.fen).ok, preset.name).toBe(true);
@@ -223,7 +269,9 @@ describe("coach mode", () => {
   });
 
   it("has no hint when the game is over", () => {
-    expect(buildHint("club", { fen: italian, cp: 0, mate: null, terminal: "draw", lines: [] })).toBeNull();
+    expect(
+      buildHint("club", { fen: italian, cp: 0, mate: null, terminal: "draw", lines: [] }),
+    ).toBeNull();
   });
 
   it("puts the engine's pick first among forcing moves", () => {
@@ -244,6 +292,7 @@ describe("post-game review", () => {
       to: "e4",
       mover: "w",
       accuracy: 100,
+      cpLoss: 0,
       explanation: "",
       tip: null,
       betterMove: null,

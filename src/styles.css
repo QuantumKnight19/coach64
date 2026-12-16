@@ -172,6 +172,36 @@
   --eval-dark: oklch(0.3 0.07 268);
 }
 
+:root[data-board-theme="sky"] {
+  --board-light: oklch(0.965 0.018 235);
+  --board-dark: oklch(0.74 0.09 245);
+}
+
+:root[data-board-theme="classic"] {
+  --board-light: oklch(0.91 0.07 82);
+  --board-dark: oklch(0.55 0.12 50);
+}
+
+:root[data-board-theme="green"] {
+  --board-light: oklch(0.91 0.06 105);
+  --board-dark: oklch(0.53 0.13 150);
+}
+
+:root[data-board-theme="coral"] {
+  --board-light: oklch(0.95 0.055 25);
+  --board-dark: oklch(0.67 0.16 20);
+}
+
+:root[data-board-theme="grape"] {
+  --board-light: oklch(0.94 0.045 305);
+  --board-dark: oklch(0.62 0.14 300);
+}
+
+:root[data-board-theme="mint"] {
+  --board-light: oklch(0.94 0.06 160);
+  --board-dark: oklch(0.64 0.12 165);
+}
+
 .dark {
   color-scheme: dark;
   --background: oklch(0.129 0.042 264.695);
