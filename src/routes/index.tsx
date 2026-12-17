@@ -3,10 +3,15 @@ import { ClientOnly, Link, createFileRoute } from "@tanstack/react-router";
 import {
   ChartNoAxesCombined,
   ChessKnight,
+  FlaskConical,
   LogIn,
   Search,
+  Swords,
   Users,
   UserRound,
+  MessageCircle,
+  DoorOpen,
+  Brain,
 } from "lucide-react";
 import { Suspense, lazy, useEffect, useState } from "react";
 import type { User } from "@supabase/supabase-js";
@@ -15,19 +20,20 @@ import type { TrainerMode } from "@/components/trainer/Trainer";
 import { AuthModal } from "@/components/auth/AuthModal";
 import { supabase } from "@/lib/supabaseClient";
 
-// The board and Stockfish worker only exist in the browser.
 const Trainer = lazy(() => import("@/components/trainer/Trainer"));
 
 const TITLE = "Coach64 — Chess Tactics Trainer with a Stockfish Coach";
 const DESCRIPTION =
-  "Learn with a Stockfish 19 coach that hints, warns and explains in plain English, then test yourself in a rated match with a full post-game review.";
+  "Learn with a Stockfish 19 coach that hints, warns and explains in plain English, then test yourself in a match.";
 
 export const Route = createFileRoute("/")({
   validateSearch: (
     search: Record<string, unknown>
   ): { mode?: "test" | "analysis" | "stats" } => {
     const mode = search["mode"];
+
     if (mode === "lab") return { mode: "analysis" };
+
     return mode === "test" || mode === "analysis" || mode === "stats"
       ? { mode }
       : {};
@@ -77,9 +83,7 @@ function Index() {
         return;
       }
 
-      if (mounted) {
-        setUser(data.session?.user ?? null);
-      }
+      if (mounted) setUser(data.session?.user ?? null);
     });
 
     const {
@@ -100,99 +104,150 @@ function Index() {
     "Profile";
 
   const navLinkClass = (active: boolean) =>
-    `inline-flex shrink-0 items-center gap-2 rounded-full px-3 py-2 text-[13px] font-semibold transition-colors sm:px-4 sm:text-sm focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-hidden ${
+    `inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-2 text-xs font-bold transition-colors sm:px-3.5 sm:text-sm focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-hidden ${
       active
         ? "bg-brand text-primary-foreground shadow-glow"
         : "text-muted-foreground hover:bg-secondary hover:text-foreground"
     }`;
 
+  const showComingSoon = (feature: string) => {
+    setNotice(`${feature} is coming in Batch 2.`);
+  };
+
   return (
-    <div className="mx-auto min-h-screen max-w-6xl px-4 pt-5 pb-12 sm:px-6">
-      <header className="mb-5 flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
-        <div className="flex items-center gap-3">
-          <span className="bg-brand grid size-11 shrink-0 place-items-center rounded-2xl text-primary-foreground shadow-glow">
-            <ChessKnight className="size-6" />
-          </span>
+    <div className="mx-auto min-h-screen max-w-7xl px-4 pt-5 pb-12 sm:px-6">
+      <header className="mb-6 flex flex-col gap-4">
+        <div className="flex items-center justify-between gap-3">
+          <Link to="/" search={{}} className="flex min-w-0 items-center gap-3">
+            <span className="bg-brand grid size-11 shrink-0 place-items-center rounded-2xl text-primary-foreground shadow-glow">
+              <ChessKnight className="size-6" />
+            </span>
 
-          <div className="min-w-0">
-            <p className="text-xl leading-tight font-extrabold tracking-tight">
-              Coach64
-            </p>
-            <h1 className="truncate text-xs font-medium text-muted-foreground">
-              Chess improvement &amp; tactical trainer
-            </h1>
-          </div>
+            <span className="min-w-0">
+              <span className="block text-xl leading-tight font-extrabold tracking-tight">
+                Coach64
+              </span>
+              <span className="block truncate text-xs font-medium text-muted-foreground">
+                Chess improvement &amp; tactical trainer
+              </span>
+            </span>
+          </Link>
+
+          {user ? (
+            <Link
+              to="/profile"
+              className="inline-flex max-w-44 shrink-0 items-center gap-2 rounded-full border border-border bg-card px-3 py-2.5 text-sm font-bold shadow-card transition-colors hover:border-primary hover:bg-secondary"
+            >
+              <UserRound className="size-4 shrink-0 text-primary" />
+              <span className="truncate">{username}</span>
+            </Link>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setAuthOpen(true)}
+              className="inline-flex shrink-0 items-center gap-2 rounded-full border border-border bg-card px-3 py-2.5 text-sm font-bold shadow-card transition-colors hover:border-primary hover:bg-secondary"
+            >
+              <LogIn className="size-4 text-primary" />
+              Profile
+            </button>
+          )}
         </div>
 
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center xl:justify-end">
-          <nav aria-label="Main navigation" className="min-w-0">
-            <ul className="flex max-w-full gap-1 overflow-x-auto rounded-full border border-border bg-card p-1 shadow-card">
-              <li>
-                <Link
-                  to="/"
-                  search={{}}
-                  aria-current={mode === "play" ? "page" : undefined}
-                  className={navLinkClass(mode === "play")}
-                >
-                  <ChessKnight className="size-4" />
-                  Play
-                </Link>
-              </li>
+        <nav aria-label="Main navigation">
+          <ul className="flex flex-wrap gap-1 rounded-2xl border border-border bg-card p-1.5 shadow-card">
+            <li>
+              <Link
+                to="/"
+                search={{}}
+                aria-current={mode === "play" ? "page" : undefined}
+                className={navLinkClass(mode === "play")}
+              >
+                <Brain className="size-4" />
+                Coach
+              </Link>
+            </li>
 
-              <li>
-                <Link
-                  to="/"
-                  search={{ mode: "analysis" }}
-                  aria-current={mode === "analysis" ? "page" : undefined}
-                  className={navLinkClass(mode === "analysis")}
-                >
-                  <Search className="size-4" />
-                  Analysis
-                </Link>
-              </li>
+            <li>
+              <Link
+                to="/"
+                search={{ mode: "test" }}
+                aria-current={mode === "test" ? "page" : undefined}
+                className={navLinkClass(mode === "test")}
+              >
+                <Swords className="size-4" />
+                Play
+              </Link>
+            </li>
 
-              <li>
-                <button
-                  type="button"
-                  onClick={() => setNotice("The Leaderboard page is coming soon.")}
-                  className={navLinkClass(false)}
-                >
-                  <ChartNoAxesCombined className="size-4" />
-                  Leaderboard
-                </button>
-              </li>
+            <li>
+              <button
+                type="button"
+                onClick={() => showComingSoon("Lobby")}
+                className={navLinkClass(false)}
+              >
+                <DoorOpen className="size-4" />
+                Lobby
+              </button>
+            </li>
 
-              <li>
-                <button
-                  type="button"
-                  onClick={() => setNotice("The Social page is coming soon.")}
-                  className={navLinkClass(false)}
-                >
-                  <Users className="size-4" />
-                  Social
-                </button>
-              </li>
-            </ul>
-          </nav>
+            <li>
+              <Link
+                to="/"
+                search={{ mode: "analysis" }}
+                aria-current={mode === "analysis" ? "page" : undefined}
+                className={navLinkClass(mode === "analysis")}
+              >
+                <Search className="size-4" />
+                Analysis
+              </Link>
+            </li>
 
-          <button
-            type="button"
-            onClick={() => setAuthOpen(true)}
-            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full border border-border bg-card px-4 py-2.5 text-sm font-bold shadow-card transition-colors hover:border-primary hover:bg-secondary focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-hidden"
-          >
-            {user ? (
-              <>
-                <UserRound className="size-4 text-primary" />
-                <span className="max-w-32 truncate">{username}</span>
-              </>
-            ) : (
-              <>
-                <LogIn className="size-4 text-primary" />
-                Profile / Sign In
-              </>
-            )}
-          </button>
-        </div>
+            <li>
+              <Link
+                to="/"
+                search={{ mode: "stats" }}
+                aria-current={mode === "stats" ? "page" : undefined}
+                className={navLinkClass(mode === "stats")}
+              >
+                <ChartNoAxesCombined className="size-4" />
+                Stats
+              </Link>
+            </li>
+
+            <li>
+              <button
+                type="button"
+                onClick={() => showComingSoon("Leaderboard")}
+                className={navLinkClass(false)}
+              >
+                <ChartNoAxesCombined className="size-4" />
+                Leaderboard
+              </button>
+            </li>
+
+            <li>
+              <button
+                type="button"
+                onClick={() => showComingSoon("Friends")}
+                className={navLinkClass(false)}
+              >
+                <Users className="size-4" />
+                Friends
+              </button>
+            </li>
+
+            <li>
+              <button
+                type="button"
+                onClick={() => showComingSoon("Chat")}
+                className={navLinkClass(false)}
+              >
+                <MessageCircle className="size-4" />
+                Chat
+              </button>
+            </li>
+          </ul>
+        </nav>
       </header>
 
       {notice && (
