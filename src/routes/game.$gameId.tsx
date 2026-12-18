@@ -31,11 +31,18 @@ interface GameRow {
   created_at: string;
 }
 
+/**
+ * Parses a Lichess-style time control string (e.g. "3+2", "10+0", "1+0")
+ * into initial clock time in milliseconds and Fischer increment in milliseconds.
+ */
 function parseTimeControl(tc: string): { initialMs: number; incrementMs: number } {
-  const [minStr = "10", incStr = "0"] = tc.split("+");
-  const minutes = Number(minStr) || 10;
-  const increment = Number(incStr) || 0;
-  return { initialMs: minutes * 60_000, incrementMs: increment * 1000 };
+  const [minStr = "10", incStr = "0"] = (tc || "10+0").split("+");
+  const minutes = Math.max(0.5, Number(minStr) || 10);
+  const incrementSec = Math.max(0, Number(incStr) || 0);
+  return {
+    initialMs: Math.round(minutes * 60_000),
+    incrementMs: Math.round(incrementSec * 1000),
+  };
 }
 
 function formatClock(ms: number): string {
@@ -48,6 +55,69 @@ function formatClock(ms: number): string {
     return `${mins}:${secs.toString().padStart(2, "0")}.${tenths}`;
   }
   return `${mins}:${secs.toString().padStart(2, "0")}`;
+}
+
+function computeLiveClocks(game: GameRow, nowMs: number) {
+  const { initialMs, incrementMs } = parseTimeControl(game.time_control);
+  const moveCount = game.moves?.length ?? 0;
+
+  // Before the first move is played, both clocks sit at full initial time
+  if (moveCount === 0) {
+    return {
+      initialMs,
+      incrementMs,
+      whiteMs: initialMs,
+      blackMs: initialMs,
+      activeColor: null as "white" | "black" | null,
+      flaggedColor: null as "white" | "black" | null,
+    };
+  }
+
+  const baseWhiteMs =
+    typeof game.white_time_ms === "number" ? game.white_time_ms : initialMs;
+  const baseBlackMs =
+    typeof game.black_time_ms === "number" ? game.black_time_ms : initialMs;
+
+  if (game.status !== "active") {
+    return {
+      initialMs,
+      incrementMs,
+      whiteMs: Math.max(0, baseWhiteMs),
+      blackMs: Math.max(0, baseBlackMs),
+      activeColor: null as "white" | "black" | null,
+      flaggedColor:
+        baseWhiteMs <= 0 ? "white" : baseBlackMs <= 0 ? "black" : null,
+    };
+  }
+
+  const activeColor: "white" | "black" =
+    game.turn === "black" ? "black" : "white";
+
+  const lastMoveMs = game.last_move_at
+    ? new Date(game.last_move_at).getTime()
+    : nowMs;
+  const elapsedMs = Math.max(0, nowMs - lastMoveMs);
+
+  const whiteMs =
+    activeColor === "white"
+      ? Math.max(0, baseWhiteMs - elapsedMs)
+      : Math.max(0, baseWhiteMs);
+  const blackMs =
+    activeColor === "black"
+      ? Math.max(0, baseBlackMs - elapsedMs)
+      : Math.max(0, baseBlackMs);
+
+  const flaggedColor: "white" | "black" | null =
+    whiteMs === 0 ? "white" : blackMs === 0 ? "black" : null;
+
+  return {
+    initialMs,
+    incrementMs,
+    whiteMs,
+    blackMs,
+    activeColor,
+    flaggedColor,
+  };
 }
 
 function MultiplayerGamePage() {
@@ -92,6 +162,7 @@ function MultiplayerGamePage() {
 
     const row = data as GameRow;
     setGame(row);
+    setNow(Date.now());
     void loadProfiles([row.white_id, row.black_id ?? ""]);
   }, [gameId, loadProfiles]);
 
@@ -111,12 +182,36 @@ function MultiplayerGamePage() {
         },
         (payload) => {
           if (payload.new && Object.keys(payload.new).length > 0) {
-            const nextRow = payload.new as GameRow;
-            if (nextRow.status !== "active") {
+            const incoming = payload.new as GameRow;
+            if (incoming.status !== "active") {
               timeoutSentRef.current = false;
             }
-            setGame(nextRow);
-            void loadProfiles([nextRow.white_id, nextRow.black_id ?? ""]);
+            setGame((prev) => {
+              if (!prev) return incoming;
+              // Prevent an older RPC payload from overwriting a newer optimistic clock
+              const prevMoveCount = prev.moves?.length ?? 0;
+              const nextMoveCount = incoming.moves?.length ?? 0;
+              if (nextMoveCount < prevMoveCount) return prev;
+
+              const prevLast = prev.last_move_at
+                ? new Date(prev.last_move_at).getTime()
+                : 0;
+              const nextLast = incoming.last_move_at
+                ? new Date(incoming.last_move_at).getTime()
+                : 0;
+
+              if (nextMoveCount === prevMoveCount && nextLast < prevLast) {
+                return {
+                  ...incoming,
+                  white_time_ms: prev.white_time_ms,
+                  black_time_ms: prev.black_time_ms,
+                  last_move_at: prev.last_move_at,
+                };
+              }
+              return incoming;
+            });
+            setNow(Date.now());
+            void loadProfiles([incoming.white_id, incoming.black_id ?? ""]);
           }
         },
       )
@@ -127,50 +222,33 @@ function MultiplayerGamePage() {
     };
   }, [gameId, loadGame, loadProfiles]);
 
-  // Smooth 200ms tick for active game clocks
+  // Smooth 100ms tick for active game clocks
   useEffect(() => {
     if (game?.status !== "active") return;
-    const timer = window.setInterval(() => setNow(Date.now()), 200);
+    const timer = window.setInterval(() => setNow(Date.now()), 100);
     return () => window.clearInterval(timer);
   }, [game?.status]);
 
-  // Persist timeout in Supabase when a player's clock hits 0
+  // Persist timeout in Supabase when either player's clock hits 0
   useEffect(() => {
-    if (
-      !game ||
-      game.status !== "active" ||
-      (game.moves?.length ?? 0) === 0 ||
-      timeoutSentRef.current
-    ) {
-      return;
-    }
+    if (!game || game.status !== "active" || timeoutSentRef.current) return;
 
-    const { initialMs } = parseTimeControl(game.time_control);
-    const baseWhiteMs = game.white_time_ms ?? initialMs;
-    const baseBlackMs = game.black_time_ms ?? initialMs;
-    const elapsedMs = game.last_move_at
-      ? Math.max(0, now - new Date(game.last_move_at).getTime())
-      : 0;
+    const { whiteMs, blackMs, flaggedColor } = computeLiveClocks(game, now);
+    if (!flaggedColor) return;
 
-    const wMs =
-      game.turn === "white" ? Math.max(0, baseWhiteMs - elapsedMs) : baseWhiteMs;
-    const bMs =
-      game.turn === "black" ? Math.max(0, baseBlackMs - elapsedMs) : baseBlackMs;
+    timeoutSentRef.current = true;
+    const winnerId = flaggedColor === "white" ? game.black_id : game.white_id;
 
-    if (wMs === 0 || bMs === 0) {
-      timeoutSentRef.current = true;
-      const winnerId = wMs === 0 ? game.black_id : game.white_id;
-      void supabase
-        .from("games")
-        .update({
-          status: "timeout",
-          winner_id: winnerId,
-          white_time_ms: wMs,
-          black_time_ms: bMs,
-        })
-        .eq("id", game.id)
-        .eq("status", "active");
-    }
+    void supabase
+      .from("games")
+      .update({
+        status: "timeout",
+        winner_id: winnerId,
+        white_time_ms: whiteMs,
+        black_time_ms: blackMs,
+      })
+      .eq("id", game.id)
+      .eq("status", "active");
   }, [game, now]);
 
   const movePairs = useMemo(() => {
@@ -195,35 +273,14 @@ function MultiplayerGamePage() {
     );
   }
 
-  const { initialMs, incrementMs } = parseTimeControl(game.time_control);
-  const baseWhiteMs = game.white_time_ms ?? initialMs;
-  const baseBlackMs = game.black_time_ms ?? initialMs;
-  const elapsedMs =
-    game.status === "active" && game.last_move_at
-      ? Math.max(0, now - new Date(game.last_move_at).getTime())
-      : 0;
-
-  const whiteRemainingMs =
-    game.status === "active" &&
-    game.turn === "white" &&
-    (game.moves?.length ?? 0) > 0
-      ? Math.max(0, baseWhiteMs - elapsedMs)
-      : baseWhiteMs;
-  const blackRemainingMs =
-    game.status === "active" &&
-    game.turn === "black" &&
-    (game.moves?.length ?? 0) > 0
-      ? Math.max(0, baseBlackMs - elapsedMs)
-      : baseBlackMs;
-
-  const flaggedColor =
-    game.status === "active" && (game.moves?.length ?? 0) > 0
-      ? whiteRemainingMs === 0
-        ? "white"
-        : blackRemainingMs === 0
-          ? "black"
-          : null
-      : null;
+  const {
+    initialMs,
+    incrementMs,
+    whiteMs: whiteRemainingMs,
+    blackMs: blackRemainingMs,
+    activeColor,
+    flaggedColor,
+  } = computeLiveClocks(game, now);
 
   const isWhite = userId === game.white_id;
   const isBlack = userId === game.black_id;
@@ -242,12 +299,12 @@ function MultiplayerGamePage() {
     : "Waiting…";
 
   const topPlayer = isBlack
-    ? { name: whiteName, ms: whiteRemainingMs, active: game.turn === "white" }
-    : { name: blackName, ms: blackRemainingMs, active: game.turn === "black" };
+    ? { name: whiteName, ms: whiteRemainingMs, active: activeColor === "white" }
+    : { name: blackName, ms: blackRemainingMs, active: activeColor === "black" };
 
   const bottomPlayer = isBlack
-    ? { name: blackName, ms: blackRemainingMs, active: game.turn === "black" }
-    : { name: whiteName, ms: whiteRemainingMs, active: game.turn === "white" };
+    ? { name: blackName, ms: blackRemainingMs, active: activeColor === "black" }
+    : { name: whiteName, ms: whiteRemainingMs, active: activeColor === "white" };
 
   const onPieceDrop = (sourceSquare: string, targetSquare: string) => {
     if (!myTurn || busy) return false;
@@ -272,16 +329,26 @@ function MultiplayerGamePage() {
         color: item.color,
       }));
 
-      const moveTimestamp = new Date().toISOString();
-      const nextWhiteMs =
-        game.turn === "white"
-          ? Math.max(0, whiteRemainingMs + incrementMs)
-          : baseWhiteMs;
-      const nextBlackMs =
-        game.turn === "black"
-          ? Math.max(0, blackRemainingMs + incrementMs)
-          : baseBlackMs;
+      const moveNowMs = Date.now();
+      const moveTimestamp = new Date(moveNowMs).toISOString();
+      const currentClocks = computeLiveClocks(game, moveNowMs);
 
+      // Stop mover's clock, add Fischer increment (after their move),
+      // and leave opponent's clock ready to start immediately via last_move_at.
+      const isFirstMove = (game.moves?.length ?? 0) === 0;
+      const nextWhiteMs = isFirstMove
+        ? initialMs + (game.turn === "white" ? incrementMs : 0)
+        : game.turn === "white"
+          ? Math.max(0, currentClocks.whiteMs + incrementMs)
+          : currentClocks.whiteMs;
+
+      const nextBlackMs = isFirstMove
+        ? initialMs
+        : game.turn === "black"
+          ? Math.max(0, currentClocks.blackMs + incrementMs)
+          : currentClocks.blackMs;
+
+      setNow(moveNowMs);
       setGame({
         ...game,
         fen: next.fen(),
@@ -312,7 +379,8 @@ function MultiplayerGamePage() {
           setError(moveError.message);
           setGame(prevGame);
         } else {
-          void supabase
+          // Persist the exact clock handoff right after the move RPC
+          await supabase
             .from("games")
             .update({
               white_time_ms: nextWhiteMs,
@@ -372,7 +440,7 @@ function MultiplayerGamePage() {
           : "Draw";
 
   const clockBadge = (ms: number, active: boolean) => {
-    const low = ms < 20_000 && game.status === "active";
+    const low = ms < 20_000 && game.status === "active" && active;
     return (
       <span
         className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-mono text-lg font-extrabold tabular-nums transition-colors ${
@@ -407,6 +475,7 @@ function MultiplayerGamePage() {
           <h1 className="mt-1 text-2xl font-extrabold">Multiplayer Chess</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             {statusText} · {game.time_control}
+            {incrementMs > 0 ? ` (+${incrementMs / 1000}s/move)` : ""}
           </p>
         </div>
         {!isPlayer ? (
@@ -497,7 +566,6 @@ function MultiplayerGamePage() {
         </section>
 
         <div className="space-y-4">
-          {/* Lichess-style move list */}
           <section className="card-surface p-4">
             <h2 className="mb-2 text-xs font-bold tracking-wider text-muted-foreground uppercase">
               Moves
