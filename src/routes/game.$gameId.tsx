@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Chess } from "chess.js";
 import { Chessboard } from "react-chessboard";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Clock, Eye, Flag, Handshake } from "lucide-react";
 
 import { ChatPanel } from "@/components/social/ChatPanel";
@@ -58,6 +58,7 @@ function MultiplayerGamePage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  const timeoutSentRef = useRef(false);
 
   const loadProfiles = useCallback(async (ids: string[]) => {
     const unique = Array.from(new Set(ids.filter(Boolean)));
@@ -95,6 +96,7 @@ function MultiplayerGamePage() {
   }, [gameId, loadProfiles]);
 
   useEffect(() => {
+    timeoutSentRef.current = false;
     void loadGame();
 
     const channel = supabase
@@ -110,6 +112,9 @@ function MultiplayerGamePage() {
         (payload) => {
           if (payload.new && Object.keys(payload.new).length > 0) {
             const nextRow = payload.new as GameRow;
+            if (nextRow.status !== "active") {
+              timeoutSentRef.current = false;
+            }
             setGame(nextRow);
             void loadProfiles([nextRow.white_id, nextRow.black_id ?? ""]);
           }
@@ -128,6 +133,45 @@ function MultiplayerGamePage() {
     const timer = window.setInterval(() => setNow(Date.now()), 200);
     return () => window.clearInterval(timer);
   }, [game?.status]);
+
+  // Persist timeout in Supabase when a player's clock hits 0
+  useEffect(() => {
+    if (
+      !game ||
+      game.status !== "active" ||
+      (game.moves?.length ?? 0) === 0 ||
+      timeoutSentRef.current
+    ) {
+      return;
+    }
+
+    const { initialMs } = parseTimeControl(game.time_control);
+    const baseWhiteMs = game.white_time_ms ?? initialMs;
+    const baseBlackMs = game.black_time_ms ?? initialMs;
+    const elapsedMs = game.last_move_at
+      ? Math.max(0, now - new Date(game.last_move_at).getTime())
+      : 0;
+
+    const wMs =
+      game.turn === "white" ? Math.max(0, baseWhiteMs - elapsedMs) : baseWhiteMs;
+    const bMs =
+      game.turn === "black" ? Math.max(0, baseBlackMs - elapsedMs) : baseBlackMs;
+
+    if (wMs === 0 || bMs === 0) {
+      timeoutSentRef.current = true;
+      const winnerId = wMs === 0 ? game.black_id : game.white_id;
+      void supabase
+        .from("games")
+        .update({
+          status: "timeout",
+          winner_id: winnerId,
+          white_time_ms: wMs,
+          black_time_ms: bMs,
+        })
+        .eq("id", game.id)
+        .eq("status", "active");
+    }
+  }, [game, now]);
 
   const movePairs = useMemo(() => {
     const list = game?.moves ?? [];
@@ -160,11 +204,15 @@ function MultiplayerGamePage() {
       : 0;
 
   const whiteRemainingMs =
-    game.status === "active" && game.turn === "white" && (game.moves?.length ?? 0) > 0
+    game.status === "active" &&
+    game.turn === "white" &&
+    (game.moves?.length ?? 0) > 0
       ? Math.max(0, baseWhiteMs - elapsedMs)
       : baseWhiteMs;
   const blackRemainingMs =
-    game.status === "active" && game.turn === "black" && (game.moves?.length ?? 0) > 0
+    game.status === "active" &&
+    game.turn === "black" &&
+    (game.moves?.length ?? 0) > 0
       ? Math.max(0, baseBlackMs - elapsedMs)
       : baseBlackMs;
 
@@ -224,7 +272,7 @@ function MultiplayerGamePage() {
         color: item.color,
       }));
 
-      // Optimistic local update stops the piece snap-back immediately
+      const moveTimestamp = new Date().toISOString();
       const nextWhiteMs =
         game.turn === "white"
           ? Math.max(0, whiteRemainingMs + incrementMs)
@@ -242,7 +290,7 @@ function MultiplayerGamePage() {
         turn: nextTurn,
         white_time_ms: nextWhiteMs,
         black_time_ms: nextBlackMs,
-        last_move_at: new Date().toISOString(),
+        last_move_at: moveTimestamp,
       });
 
       setBusy(true);
@@ -262,15 +310,14 @@ function MultiplayerGamePage() {
 
         if (moveError) {
           setError(moveError.message);
-          setGame(prevGame); // revert only if server rejects the move
+          setGame(prevGame);
         } else {
-          // Persist clock snapshot in background
           void supabase
             .from("games")
             .update({
               white_time_ms: nextWhiteMs,
               black_time_ms: nextBlackMs,
-              last_move_at: new Date().toISOString(),
+              last_move_at: moveTimestamp,
             })
             .eq("id", prevGame.id);
         }
@@ -406,7 +453,7 @@ function MultiplayerGamePage() {
                 position: game.fen,
                 boardOrientation: orientation,
                 allowDragging: myTurn && !busy,
-                animationDurationInMs: 120,
+                animationDurationInMs: 0,
                 onPieceDrop: ({ sourceSquare, targetSquare }) =>
                   targetSquare
                     ? onPieceDrop(sourceSquare, targetSquare)
