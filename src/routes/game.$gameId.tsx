@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { Chess } from "chess.js";
 import { Chessboard } from "react-chessboard";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Flag, Handshake, Eye, ArrowLeft } from "lucide-react";
+import { ArrowLeft, Clock, Eye, Flag, Handshake } from "lucide-react";
 
 import { ChatPanel } from "@/components/social/ChatPanel";
 import { supabase } from "@/lib/supabaseClient";
@@ -25,15 +25,56 @@ interface GameRow {
   winner_id: string | null;
   draw_offered_by: string | null;
   time_control: string;
+  white_time_ms?: number | null;
+  black_time_ms?: number | null;
+  last_move_at?: string | null;
   created_at: string;
+}
+
+function parseTimeControl(tc: string): { initialMs: number; incrementMs: number } {
+  const [minStr = "10", incStr = "0"] = tc.split("+");
+  const minutes = Number(minStr) || 10;
+  const increment = Number(incStr) || 0;
+  return { initialMs: minutes * 60_000, incrementMs: increment * 1000 };
+}
+
+function formatClock(ms: number): string {
+  const clamped = Math.max(0, ms);
+  const totalSeconds = Math.floor(clamped / 1000);
+  const mins = Math.floor(totalSeconds / 60);
+  const secs = totalSeconds % 60;
+  if (totalSeconds < 20) {
+    const tenths = Math.floor((clamped % 1000) / 100);
+    return `${mins}:${secs.toString().padStart(2, "0")}.${tenths}`;
+  }
+  return `${mins}:${secs.toString().padStart(2, "0")}`;
 }
 
 function MultiplayerGamePage() {
   const { gameId } = Route.useParams();
   const [game, setGame] = useState<GameRow | null>(null);
   const [userId, setUserId] = useState<string | null>(null);
+  const [usernames, setUsernames] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+
+  const loadProfiles = useCallback(async (ids: string[]) => {
+    const unique = Array.from(new Set(ids.filter(Boolean)));
+    if (unique.length === 0) return;
+    const { data } = await supabase
+      .from("profiles")
+      .select("id, username")
+      .in("id", unique);
+    if (!data) return;
+    setUsernames((prev) => {
+      const next = { ...prev };
+      for (const row of data) {
+        if (row.username) next[row.id] = row.username;
+      }
+      return next;
+    });
+  }, []);
 
   const loadGame = useCallback(async () => {
     const [{ data: auth }, { data, error: loadError }] = await Promise.all([
@@ -43,9 +84,15 @@ function MultiplayerGamePage() {
 
     setUserId(auth.user?.id ?? null);
 
-    if (loadError) setError(loadError.message);
-    else setGame(data as GameRow);
-  }, [gameId]);
+    if (loadError) {
+      setError(loadError.message);
+      return;
+    }
+
+    const row = data as GameRow;
+    setGame(row);
+    void loadProfiles([row.white_id, row.black_id ?? ""]);
+  }, [gameId, loadProfiles]);
 
   useEffect(() => {
     void loadGame();
@@ -62,7 +109,9 @@ function MultiplayerGamePage() {
         },
         (payload) => {
           if (payload.new && Object.keys(payload.new).length > 0) {
-            setGame(payload.new as GameRow);
+            const nextRow = payload.new as GameRow;
+            setGame(nextRow);
+            void loadProfiles([nextRow.white_id, nextRow.black_id ?? ""]);
           }
         },
       )
@@ -71,20 +120,27 @@ function MultiplayerGamePage() {
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [gameId, loadGame]);
+  }, [gameId, loadGame, loadProfiles]);
 
-  const chess = useMemo(() => {
-    const instance = new Chess();
-    if (game?.fen) {
-      try {
-        instance.load(game.fen);
-      } catch {
-        // The server-provided position is invalid; the move handler will
-        // remain disabled until the game can be reloaded.
-      }
+  // Smooth 200ms tick for active game clocks
+  useEffect(() => {
+    if (game?.status !== "active") return;
+    const timer = window.setInterval(() => setNow(Date.now()), 200);
+    return () => window.clearInterval(timer);
+  }, [game?.status]);
+
+  const movePairs = useMemo(() => {
+    const list = game?.moves ?? [];
+    const pairs: Array<{ num: number; white?: string; black?: string }> = [];
+    for (let i = 0; i < list.length; i += 2) {
+      pairs.push({
+        num: Math.floor(i / 2) + 1,
+        white: list[i]?.san,
+        black: list[i + 1]?.san,
+      });
     }
-    return instance;
-  }, [game?.fen]);
+    return pairs;
+  }, [game?.moves]);
 
   if (!game) {
     return (
@@ -95,20 +151,61 @@ function MultiplayerGamePage() {
     );
   }
 
+  const { initialMs, incrementMs } = parseTimeControl(game.time_control);
+  const baseWhiteMs = game.white_time_ms ?? initialMs;
+  const baseBlackMs = game.black_time_ms ?? initialMs;
+  const elapsedMs =
+    game.status === "active" && game.last_move_at
+      ? Math.max(0, now - new Date(game.last_move_at).getTime())
+      : 0;
+
+  const whiteRemainingMs =
+    game.status === "active" && game.turn === "white" && (game.moves?.length ?? 0) > 0
+      ? Math.max(0, baseWhiteMs - elapsedMs)
+      : baseWhiteMs;
+  const blackRemainingMs =
+    game.status === "active" && game.turn === "black" && (game.moves?.length ?? 0) > 0
+      ? Math.max(0, baseBlackMs - elapsedMs)
+      : baseBlackMs;
+
+  const flaggedColor =
+    game.status === "active" && (game.moves?.length ?? 0) > 0
+      ? whiteRemainingMs === 0
+        ? "white"
+        : blackRemainingMs === 0
+          ? "black"
+          : null
+      : null;
+
   const isWhite = userId === game.white_id;
   const isBlack = userId === game.black_id;
   const isPlayer = isWhite || isBlack;
   const myTurn =
     game.status === "active" &&
+    !flaggedColor &&
     ((isWhite && game.turn === "white") ||
       (isBlack && game.turn === "black"));
 
   const orientation = isBlack ? "black" : "white";
 
-  const onPieceDrop = async (sourceSquare: string, targetSquare: string) => {
+  const whiteName = usernames[game.white_id] ?? "White";
+  const blackName = game.black_id
+    ? (usernames[game.black_id] ?? "Black")
+    : "Waiting…";
+
+  const topPlayer = isBlack
+    ? { name: whiteName, ms: whiteRemainingMs, active: game.turn === "white" }
+    : { name: blackName, ms: blackRemainingMs, active: game.turn === "black" };
+
+  const bottomPlayer = isBlack
+    ? { name: blackName, ms: blackRemainingMs, active: game.turn === "black" }
+    : { name: whiteName, ms: whiteRemainingMs, active: game.turn === "white" };
+
+  const onPieceDrop = (sourceSquare: string, targetSquare: string) => {
     if (!myTurn || busy) return false;
 
-    const next = new Chess(game.fen);
+    const prevGame = game;
+    const next = new Chess(game.fen === "start" ? undefined : game.fen);
 
     try {
       const move = next.move({
@@ -119,9 +216,6 @@ function MultiplayerGamePage() {
 
       if (!move) return false;
 
-      setBusy(true);
-      setError(null);
-
       const nextTurn = next.turn() === "w" ? "white" : "black";
       const history = next.history({ verbose: true }).map((item) => ({
         from: item.from,
@@ -130,28 +224,63 @@ function MultiplayerGamePage() {
         color: item.color,
       }));
 
-      const { error: moveError } = await supabase.rpc(
-        "submit_multiplayer_move",
-        {
-          p_game_id: game.id,
-          p_fen: next.fen(),
-          p_pgn: next.pgn(),
-          p_moves: history,
-          p_next_turn: nextTurn,
-        },
-      );
+      // Optimistic local update stops the piece snap-back immediately
+      const nextWhiteMs =
+        game.turn === "white"
+          ? Math.max(0, whiteRemainingMs + incrementMs)
+          : baseWhiteMs;
+      const nextBlackMs =
+        game.turn === "black"
+          ? Math.max(0, blackRemainingMs + incrementMs)
+          : baseBlackMs;
 
-      if (moveError) {
-        setError(moveError.message);
-        return false;
-      }
+      setGame({
+        ...game,
+        fen: next.fen(),
+        pgn: next.pgn(),
+        moves: history,
+        turn: nextTurn,
+        white_time_ms: nextWhiteMs,
+        black_time_ms: nextBlackMs,
+        last_move_at: new Date().toISOString(),
+      });
 
-      // Realtime will deliver the canonical row to both players/spectators.
+      setBusy(true);
+      setError(null);
+
+      void (async () => {
+        const { error: moveError } = await supabase.rpc(
+          "submit_multiplayer_move",
+          {
+            p_game_id: prevGame.id,
+            p_fen: next.fen(),
+            p_pgn: next.pgn(),
+            p_moves: history,
+            p_next_turn: nextTurn,
+          },
+        );
+
+        if (moveError) {
+          setError(moveError.message);
+          setGame(prevGame); // revert only if server rejects the move
+        } else {
+          // Persist clock snapshot in background
+          void supabase
+            .from("games")
+            .update({
+              white_time_ms: nextWhiteMs,
+              black_time_ms: nextBlackMs,
+              last_move_at: new Date().toISOString(),
+            })
+            .eq("id", prevGame.id);
+        }
+
+        setBusy(false);
+      })();
+
       return true;
     } catch {
       return false;
-    } finally {
-      setBusy(false);
     }
   };
 
@@ -179,8 +308,9 @@ function MultiplayerGamePage() {
     setBusy(false);
   };
 
-  const statusText =
-    game.status === "waiting"
+  const statusText = flaggedColor
+    ? `Time out — ${flaggedColor === "white" ? blackName : whiteName} wins`
+    : game.status === "waiting"
       ? "Waiting for an opponent"
       : game.status === "active"
         ? isPlayer
@@ -194,8 +324,26 @@ function MultiplayerGamePage() {
             : "Game finished"
           : "Draw";
 
+  const clockBadge = (ms: number, active: boolean) => {
+    const low = ms < 20_000 && game.status === "active";
+    return (
+      <span
+        className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-mono text-lg font-extrabold tabular-nums transition-colors ${
+          low
+            ? "animate-pulse bg-rose-600 text-white"
+            : active && game.status === "active"
+              ? "bg-brand text-primary-foreground shadow-glow"
+              : "bg-secondary text-foreground"
+        }`}
+      >
+        <Clock className="size-4" />
+        {formatClock(ms)}
+      </span>
+    );
+  };
+
   return (
-    <main className="mx-auto min-h-screen max-w-6xl space-y-5 px-4 py-6 sm:px-6">
+    <main className="mx-auto min-h-screen max-w-6xl space-y-5 px-4 pb-12 sm:px-6">
       <Link
         to="/lobby"
         className="inline-flex items-center gap-2 text-sm font-semibold text-muted-foreground hover:text-foreground"
@@ -244,7 +392,13 @@ function MultiplayerGamePage() {
       ) : null}
 
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
-        <section className="card-surface p-3 sm:p-5">
+        <section className="card-surface space-y-3 p-3 sm:p-5">
+          {/* Top player + clock */}
+          <div className="mx-auto flex w-full max-w-[640px] items-center justify-between rounded-xl bg-secondary/50 px-3 py-2">
+            <span className="font-bold">{topPlayer.name}</span>
+            {clockBadge(topPlayer.ms, topPlayer.active)}
+          </div>
+
           <div className="mx-auto w-full max-w-[640px]">
             <Chessboard
               options={{
@@ -252,7 +406,7 @@ function MultiplayerGamePage() {
                 position: game.fen,
                 boardOrientation: orientation,
                 allowDragging: myTurn && !busy,
-                animationDurationInMs: 180,
+                animationDurationInMs: 120,
                 onPieceDrop: ({ sourceSquare, targetSquare }) =>
                   targetSquare
                     ? onPieceDrop(sourceSquare, targetSquare)
@@ -261,8 +415,14 @@ function MultiplayerGamePage() {
             />
           </div>
 
-          <div className="mt-4 flex flex-wrap gap-2">
-            {isPlayer && game.status === "active" ? (
+          {/* Bottom player + clock */}
+          <div className="mx-auto flex w-full max-w-[640px] items-center justify-between rounded-xl bg-secondary/50 px-3 py-2">
+            <span className="font-bold">{bottomPlayer.name}</span>
+            {clockBadge(bottomPlayer.ms, bottomPlayer.active)}
+          </div>
+
+          <div className="mx-auto flex w-full max-w-[640px] flex-wrap gap-2 pt-1">
+            {isPlayer && game.status === "active" && !flaggedColor ? (
               <>
                 <button
                   onClick={() => void runGameAction("offer")}
@@ -283,13 +443,38 @@ function MultiplayerGamePage() {
           </div>
 
           {error ? (
-            <p role="alert" className="mt-3 text-sm text-destructive">
+            <p role="alert" className="text-sm text-destructive">
               {error}
             </p>
           ) : null}
         </section>
 
-        <ChatPanel gameId={game.id} />
+        <div className="space-y-4">
+          {/* Lichess-style move list */}
+          <section className="card-surface p-4">
+            <h2 className="mb-2 text-xs font-bold tracking-wider text-muted-foreground uppercase">
+              Moves
+            </h2>
+            {movePairs.length === 0 ? (
+              <p className="text-xs text-muted-foreground">No moves yet.</p>
+            ) : (
+              <div className="max-h-48 overflow-y-auto font-mono text-sm">
+                {movePairs.map((pair) => (
+                  <div
+                    key={pair.num}
+                    className="grid grid-cols-[2rem_1fr_1fr] gap-2 rounded px-1 py-0.5 odd:bg-secondary/40"
+                  >
+                    <span className="text-muted-foreground">{pair.num}.</span>
+                    <span className="font-semibold">{pair.white ?? ""}</span>
+                    <span className="font-semibold">{pair.black ?? ""}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <ChatPanel gameId={game.id} />
+        </div>
       </div>
     </main>
   );
