@@ -78,7 +78,6 @@ function LobbyPage() {
         p_room_code: code,
         p_time_control: timeControl,
         p_fen: "start",
-        p_opponent: null,
       },
     );
 
