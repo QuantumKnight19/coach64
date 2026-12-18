@@ -1,17 +1,16 @@
-
 import { ClientOnly, Link, createFileRoute } from "@tanstack/react-router";
 import {
+  Brain,
   ChartNoAxesCombined,
   ChessKnight,
-  FlaskConical,
+  DoorOpen,
   LogIn,
+  MessageCircle,
   Search,
   Swords,
-  Users,
+  Trophy,
   UserRound,
-  MessageCircle,
-  DoorOpen,
-  Brain,
+  Users,
 } from "lucide-react";
 import { Suspense, lazy, useEffect, useState } from "react";
 import type { User } from "@supabase/supabase-js";
@@ -72,7 +71,6 @@ function Index() {
 
   const [user, setUser] = useState<User | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
     let mounted = true;
@@ -109,10 +107,6 @@ function Index() {
         ? "bg-brand text-primary-foreground shadow-glow"
         : "text-muted-foreground hover:bg-secondary hover:text-foreground"
     }`;
-
-  const showComingSoon = (feature: string) => {
-    setNotice(`${feature} is coming in Batch 2.`);
-  };
 
   return (
     <div className="mx-auto min-h-screen max-w-7xl px-4 pt-5 pb-12 sm:px-6">
@@ -180,14 +174,10 @@ function Index() {
             </li>
 
             <li>
-              <button
-                type="button"
-                onClick={() => showComingSoon("Lobby")}
-                className={navLinkClass(false)}
-              >
+              <Link to="/lobby" className={navLinkClass(false)}>
                 <DoorOpen className="size-4" />
                 Lobby
-              </button>
+              </Link>
             </li>
 
             <li>
@@ -215,56 +205,28 @@ function Index() {
             </li>
 
             <li>
-              <button
-                type="button"
-                onClick={() => showComingSoon("Leaderboard")}
-                className={navLinkClass(false)}
-              >
-                <ChartNoAxesCombined className="size-4" />
+              <Link to="/leaderboard" className={navLinkClass(false)}>
+                <Trophy className="size-4" />
                 Leaderboard
-              </button>
+              </Link>
             </li>
 
             <li>
-              <button
-                type="button"
-                onClick={() => showComingSoon("Friends")}
-                className={navLinkClass(false)}
-              >
+              <Link to="/friends" className={navLinkClass(false)}>
                 <Users className="size-4" />
                 Friends
-              </button>
+              </Link>
             </li>
 
             <li>
-              <button
-                type="button"
-                onClick={() => showComingSoon("Chat")}
-                className={navLinkClass(false)}
-              >
+              <Link to="/chat" className={navLinkClass(false)}>
                 <MessageCircle className="size-4" />
                 Chat
-              </button>
+              </Link>
             </li>
           </ul>
         </nav>
       </header>
-
-      {notice && (
-        <div
-          role="status"
-          className="mb-5 flex items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3 text-sm text-muted-foreground shadow-card"
-        >
-          <span>{notice}</span>
-          <button
-            type="button"
-            onClick={() => setNotice(null)}
-            className="shrink-0 font-bold text-primary hover:underline"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
 
       <main>
         <ClientOnly fallback={<BoardPlaceholder />}>
