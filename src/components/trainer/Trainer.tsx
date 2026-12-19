@@ -1,13 +1,5 @@
 import { validateFen, type Color } from "chess.js";
-import {
-  ArrowLeftRight,
-  ChessKnight,
-  Copy,
-  Palette,
-  Plus,
-  Swords,
-  Undo2,
-} from "lucide-react";
+import { ArrowLeftRight, Copy, Palette, Plus, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
 import { useTrainerGame, type TrainerGame } from "@/hooks/use-trainer-game";
@@ -490,71 +482,12 @@ function AnalysisView({ game, tier }: { game: TrainerGame; tier: Tier }) {
   );
 }
 
-
-function GameStartPanel({
-  mode,
-  tierId,
-  onTierChange,
-  onStart,
-}: {
-  mode: "play" | "test";
-  tierId: TierId;
-  onTierChange: (id: TierId) => void;
-  onStart: () => void;
-}) {
-  const coachMode = mode === "play";
-
-  return (
-    <section className="card-surface mx-auto max-w-3xl p-5 sm:p-8">
-      <div className="mx-auto max-w-xl text-center">
-        <span className="bg-indigo-soft mx-auto grid size-14 place-items-center rounded-2xl text-primary">
-          {coachMode ? (
-            <ChessKnight className="size-7" />
-          ) : (
-            <Swords className="size-7" />
-          )}
-        </span>
-
-        <h2 className="mt-4 text-2xl font-extrabold tracking-tight">
-          {coachMode ? "Coach Mode" : "Play vs. Computer"}
-        </h2>
-
-        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-          {coachMode
-            ? "Choose your opponent level. Your coach will guide you with hints, warnings, and explanations as you play."
-            : "Choose your opponent level, then play a match without hints or warnings. Your moves will be reviewed when the game ends."}
-        </p>
-      </div>
-
-      <div className="mt-8">
-        <h3 className="mb-3 text-center text-xs font-bold tracking-widest text-muted-foreground uppercase">
-          Choose engine level
-        </h3>
-
-        <TierPicker value={tierId} onChange={onTierChange} />
-      </div>
-
-      <button
-        type="button"
-        onClick={onStart}
-        className="bg-brand mt-7 flex w-full items-center justify-center gap-2 rounded-xl px-5 py-3.5 text-sm font-extrabold text-primary-foreground shadow-glow transition-transform hover:-translate-y-0.5 focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-hidden"
-      >
-        <Swords className="size-4" />
-        {coachMode ? "Start Coach Game" : "Start Match"}
-      </button>
-    </section>
-  );
-}
-
 export default function Trainer({ mode }: { mode: TrainerMode }) {
+  // Browser-only component, so reading saved stats while rendering is safe.
   const [saved] = useState(loadStats);
   const [tierId, setTierId] = useState<TierId>(saved.tier);
   const [graded, setGraded] = useState<SavedMove[]>(saved.moves);
   const [games, setGames] = useState<SavedGame[]>(saved.games);
-
-  const [coachStarted, setCoachStarted] = useState(false);
-  const [testStarted, setTestStarted] = useState(false);
-
   const recordedGames = useRef(new Set<string>());
   const tier = getTier(tierId);
 
@@ -582,102 +515,39 @@ export default function Trainer({ mode }: { mode: TrainerMode }) {
     [tierId],
   );
 
-  const play = useTrainerGame({
-    versusCoach: true,
-    tier,
-    warn: true,
-    onReview: record,
-  });
-
-  const test = useTrainerGame({
-    versusCoach: true,
-    tier,
-    onReview: record,
-  });
-
-  const analysis = useTrainerGame({
-    versusCoach: false,
-    tier,
-    initialFen: DEFAULT_ANALYSIS_FEN,
-  });
-
+  const play = useTrainerGame({ versusCoach: true, tier, warn: true, onReview: record });
+  const test = useTrainerGame({ versusCoach: true, tier, onReview: record });
+  const analysis = useTrainerGame({ versusCoach: false, tier, initialFen: DEFAULT_ANALYSIS_FEN });
   const playGameId = play.gameId;
   const playOutcome = play.outcome;
   const testGameId = test.gameId;
   const testOutcome = test.outcome;
 
   useEffect(() => {
-    const finished: {
-      mode: GameMode;
-      gameId: number;
-      outcome: TrainerGame["outcome"];
-    }[] = [
+    const finished: { mode: GameMode; gameId: number; outcome: TrainerGame["outcome"] }[] = [
       { mode: "coach", gameId: playGameId, outcome: playOutcome },
       { mode: "test", gameId: testGameId, outcome: testOutcome },
     ];
-
     for (const { mode: gameMode, gameId, outcome } of finished) {
       if (!outcome) continue;
-
       const key = `${gameMode}:${gameId}`;
       if (recordedGames.current.has(key)) continue;
-
       recordedGames.current.add(key);
-
       setGames((list) =>
-        [...list, { outcome, mode: gameMode, tier: tierId }].slice(
-          -MAX_SAVED_GAMES,
-        ),
+        [...list, { outcome, mode: gameMode, tier: tierId }].slice(-MAX_SAVED_GAMES),
       );
     }
   }, [playGameId, playOutcome, testGameId, testOutcome, tierId]);
-
-  const startCoachGame = () => {
-    play.reset();
-    setCoachStarted(true);
-  };
-
-  const startTestGame = () => {
-    test.reset();
-    setTestStarted(true);
-  };
 
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <BoardThemePicker />
       </div>
-
-      {mode === "play" && !coachStarted ? (
-        <GameStartPanel
-          mode="play"
-          tierId={tierId}
-          onTierChange={setTierId}
-          onStart={startCoachGame}
-        />
-      ) : null}
-
-      {mode === "play" && coachStarted ? (
-        <PlayView game={play} tier={tier} />
-      ) : null}
-
-      {mode === "test" && !testStarted ? (
-        <GameStartPanel
-          mode="test"
-          tierId={tierId}
-          onTierChange={setTierId}
-          onStart={startTestGame}
-        />
-      ) : null}
-
-      {mode === "test" && testStarted ? (
-        <TestView game={test} tier={tier} />
-      ) : null}
-
-      {mode === "analysis" ? (
-        <AnalysisView game={analysis} tier={tier} />
-      ) : null}
-
+      <TierPicker value={tierId} onChange={setTierId} />
+      {mode === "play" ? <PlayView game={play} tier={tier} /> : null}
+      {mode === "test" ? <TestView game={test} tier={tier} /> : null}
+      {mode === "analysis" ? <AnalysisView game={analysis} tier={tier} /> : null}
       {mode === "stats" ? (
         <StatsPanel
           moves={graded}
