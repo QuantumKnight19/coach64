@@ -1,6 +1,7 @@
 # Coach64
 
 A chess trainer site that helps you practice and build your skills with assistance from an engine.
+https://quantumknight19.github.io/coach64/
 
 ## Development
 
